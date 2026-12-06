@@ -20,7 +20,9 @@ test("造型台：15 段参数树、档位闸门与内置数据", async ({ page 
     return response.json();
   });
   expect(manifest.counts.characters).toBe(2432);
-  expect(manifest.counts.scenes).toBe(524);
+  expect(manifest.counts.scenes).toBe(782);
+  expect(manifest.counts.outfitLibrary).toBe(167);
+  expect(manifest.counts.sceneThumbs).toBeGreaterThan(500);
   expect(manifest.counts.thumbs).toBeGreaterThan(2400);
 
   // L0：cloth_nsfw / pose_nsfw / special_nsfw 三段没有可用选项；canon 含 L0 场景仍可用
@@ -296,14 +298,32 @@ test("造型台 v6：干爽过滤会剔除皮肤水珠词条", async ({ page }) 
   expect(total).toBe(1);
 });
 
-test("造型台 v6：武器场景 80 条且可套用", async ({ page }) => {
+test("造型台 v6：武器场景 100 条且可套用", async ({ page }) => {
   await page.goto("/");
   await page.locator(".nav-item", { hasText: "Anima 造型台" }).click();
   await expect(page.locator(".wd-panel")).toBeVisible();
 
   await page.locator(".wd-view-tab", { hasText: "场景" }).click();
   await page.locator(".wd-subtab", { hasText: "武器" }).click();
-  await expect(page.locator(".wd-scene-card")).toHaveCount(80);
+  await expect(page.locator(".wd-scene-card")).toHaveCount(100);
   await page.locator(".wd-scene-card").first().locator(".wd-apply-scene").click();
   await expect(page.getByText("已套用场景", { exact: true })).toBeVisible();
+});
+
+test("造型台：场景 / 服装预览图渲染不会打崩整页（v0.9.1 回归）", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".nav-item", { hasText: "Anima 造型台" }).click();
+  await expect(page.locator(".wd-panel")).toBeVisible();
+
+  // 预览图存在性要读 manifest 的 id 清单：没预加载时曾抛错并被整页错误边界接住
+  await page.locator(".wd-view-tab", { hasText: "场景" }).click();
+  await expect(page.locator(".wd-scene-card").first()).toBeVisible();
+  expect(await page.locator(".wd-scene-shot img").count()).toBeGreaterThan(0);
+
+  await page.locator(".wd-view-tab", { hasText: "服装库" }).click();
+  await expect(page.locator(".wd-outfit-lib-card").first()).toBeVisible();
+  expect(await page.locator(".wd-outfit-shot").count()).toBeGreaterThan(0);
+
+  await expect(page.getByText("页面渲染出错")).toHaveCount(0);
+  await expect(page.locator(".wd-panel")).toBeVisible();
 });

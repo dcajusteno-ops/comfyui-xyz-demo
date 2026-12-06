@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.9.1] - 2026-12-06
+
+### 修复
+
+- **造型台报「页面渲染出错 / 造型台数据未加载：manifest（manifest.json）」**：v0.9.0 新加的场景 / 服装预览图要读 `manifest.json` 的 id 清单，但 `manifest` 没进 `loadWardrobeEngine()` 的预加载清单，面板一渲染预览图就抛错、被整页错误边界接住。现在 `manifest` 与其余词条表一起预加载（18.9KB，多一次请求可忽略），`thumbs.ts` 也改成缺表时按「无图」处理、绝不抛错。
+- 回归用例：清空缓存后预览图判定不抛错且回落为「无图」，重新播种后恢复。
+- E2E 期望同步 v6.30 数据：场景 782 / 武器 100 / 服装库 167 / Anima 工坊 4 项（v0.8.9 起多了 NoobAI 抽取）；新增「场景 / 服装预览图渲染不会打崩整页」回归用例（清缓存→无图降级也覆盖在单测里）。
+
 ## [v0.9.0] - 2026-12-06
 
 ### ✨ 新功能 (Features)

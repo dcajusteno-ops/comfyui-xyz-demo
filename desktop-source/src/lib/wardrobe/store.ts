@@ -118,6 +118,7 @@ const ENGINE_KEYS: WardrobeDataKey[] = [
   "overrides",
   "outfitStyle",
   "link",
+  "manifest",
 ];
 
 const cache = new Map<WardrobeDataKey, unknown>();

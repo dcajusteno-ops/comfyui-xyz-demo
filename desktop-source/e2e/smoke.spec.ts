@@ -174,8 +174,8 @@ test("侧边栏：三组归位、折叠状态持久化", async ({ page }) => {
 
   // 三组各管一类；生成组 6 项（数据集工作台显示在生成组），Anima 工坊 3 项带同族圆点
   await expect(generate.locator(".nav-item")).toHaveCount(6);
-  await expect(anima.locator(".nav-item")).toHaveCount(3);
-  await expect(anima.locator(".nav-item-dot")).toHaveCount(3);
+  await expect(anima.locator(".nav-item")).toHaveCount(4);
+  await expect(anima.locator(".nav-item-dot")).toHaveCount(4);
   await expect(tools.locator(".nav-item")).toHaveCount(6);
 
   // Anima 工坊条目可达
@@ -191,5 +191,5 @@ test("侧边栏：三组归位、折叠状态持久化", async ({ page }) => {
   await page.reload();
   await expect(tools.locator(".nav-item")).toHaveCount(0);
   await expect(tools.locator(".nav-group-head")).toContainText("6 项");
-  await expect(anima.locator(".nav-item")).toHaveCount(3);
+  await expect(anima.locator(".nav-item")).toHaveCount(4);
 });

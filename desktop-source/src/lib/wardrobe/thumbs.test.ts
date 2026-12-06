@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { hasOutfitThumb, hasSceneThumb, outfitThumbUrl, resetThumbIndexes, sceneThumbUrl } from "./thumbs";
 import { primeWardrobeData } from "./testData";
+import { resetWardrobeCache } from "./store";
 
 /**
  * v6.19 / v6.21：场景与服装预览图的存在性判定读 manifest 的 id 清单
@@ -32,6 +33,16 @@ describe("预览图索引", () => {
 
   it("resetThumbIndexes 后能重建", () => {
     resetThumbIndexes();
+    expect(hasSceneThumb("sc_amusement_night")).toBe(true);
+  });
+
+  it("manifest 没加载时按无图处理，不抛错（否则会打到整页错误边界）", () => {
+    resetThumbIndexes();
+    resetWardrobeCache();
+    expect(() => hasSceneThumb("sc_amusement_night")).not.toThrow();
+    expect(hasSceneThumb("sc_amusement_night")).toBe(false);
+    expect(hasOutfitThumb("cb_bodysuit")).toBe(false);
+    primeWardrobeData(true);
     expect(hasSceneThumb("sc_amusement_night")).toBe(true);
   });
 });

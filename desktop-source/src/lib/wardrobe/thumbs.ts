@@ -8,7 +8,7 @@
  * 列进去）：插件侧同样是后端先判存在再下发 `thumb: true/false`，否则补图前会有
  * 562 + 120 条里缺的那几条每次刷新都必然 404 的往返。
  */
-import { requireWardrobeData } from "./store";
+import { getWardrobeData } from "./store";
 
 const SCENE_BASE = "/data/wardrobe/scene-thumbs";
 const OUTFIT_BASE = "/data/wardrobe/outfit-thumbs";
@@ -19,7 +19,9 @@ let sceneCache: IdCache | null = null;
 let outfitCache: IdCache | null = null;
 
 function idsFromManifest(field: "sceneThumbIds" | "outfitThumbIds", current: IdCache | null): IdCache {
-  const manifest = requireWardrobeData("manifest");
+  // manifest 还没加载完 / 加载失败时不做预览图，绝不抛（否则整页错误边界）。
+  const manifest = getWardrobeData("manifest");
+  if (!manifest) return current ?? { manifest: null, ids: new Set<string>() };
   if (current && current.manifest === manifest) return current;
   const raw = (manifest.counts as Record<string, unknown>)[field];
   const ids = new Set<string>();
