@@ -10,6 +10,7 @@ ComfyUI XYZ Demo 是一个深度定制的、功能强大的 ComfyUI 前端 Web �
 
 目前项目已搭建完毕基础架构，并实现了以下核心标签页功能：
 
+> **🆕 v0.9.0 亮点**：**Anima 造型台同步到 Comfyui-Anima-Wardrobe-V6（v6.7.0 → v6.30.0，跨 23 个版本）** —— 场景 **524 → 782**（新增武器 100 / 特写 63 / 艺术 153…）、服装库 **135 → 167 套**、角色服装预设 **2447 → 2800 套**（297 位多套角色），并带 **562 张场景预览图 + 120 张服装预览图**。引擎侧补齐 V6 后半段的判据细分：**官方预设压过场景推荐服装**（裸体 / 主体就是衣物才让路，其余清掉场景里的服装描述，修掉「全裸」与「白裙」同进正文）、**显式场景地点作为服装锚点**（图书馆不抽泳装）、**泳装硬禁 + 18 个地点基准**、**姿势内容包按档位**（L2 透视 / L3 道具双人 / L4 全裸或束缚）、**画幅三态覆盖层**、**服装池随机**、**套用自动抬档 + 等级自动同步开关**、**角色库 trigger→tag 反查**。面板新增预览图开关、服装池 UI、可点击画幅徽标、官方套数角标与官方预设锁、生图设置五个画幅比例。许可口径：上游 2026-11-24 改 PolyForm Strict，但按其 NOTICE 第二节，本次同步的 v6.30.0 仍按 **GPL-3.0** 授权，本项目继续 GPL-3.0 公开分发并保留署名。单测 **1188**、对拍 201/201 全绿；详见 `CHANGELOG.md`。
 > **🆕 v0.8.9 亮点**：**集成 NoobAI 标签与画师抽取系统** —— 侧边栏「ANIMA 工坊」新增「NoobAI 抽取」一级页签，就地占满工作区且切页保活；移植 NoobAI_lib v1.4 全套 Danbooru 词库（15 段 / 3,018 条选项 / 三层权重 / 五级档位）与引擎；**画师库全面升级**（600 位精选顶流名家 + 42,197 位 Danbooru 全网画师索引 + 1,134 张本地 WebP 代表作双图预览，全部内嵌 exe 离线即用，画师抽取优先级 1.8 紧随角色块）；754 精选角色与 1.4 万全量角色索引，381 套服装，457 条场景；支持独立生图、连抽、实时采样进度条、手动负向词输入、正向质量词 `lazypos`（Lazy Embedding 通用画质增强）与专属输出目录 `output/NoobAI/<日期>`；后端内置独立服务（9135~9145 自动绑定）与主应用同源通信，主题与壁纸完全同步。单测 1146、Go 测试全绿；exe 82.4MB。详见 `CHANGELOG.md`。
 > **🆕 v0.8.8 亮点**：**造型台一键生图 + 专属图片目录** —— Anima 造型台抽完词可直接「一键生图 / 连抽 N 次」，参数、LoRA、触发词全部走造型台自己的持久化栈（不读写 Anima）。LoRA 复用全局插入链路（`wardrobe` 目标 + 标准 `handleLoraInsert` + `LoraChips`），支持触发词自动带入 / 手动追加、每轮随机种子与**随机档位**（L0–L4 均匀随机）；图片固定落到 `output/造型台/<日期>/`，结果区「图片管理」带 `?dir=造型台` 打开外置图片管理页，页面每 3 秒静默刷新（后台连抽也能自动出现新图）。同时修复壁纸模式弹窗底栏被裁 / 黑条（`ModalFrame` 改为 portal 到 body）、切页丢失结果（外部 store + `useSyncExternalStore`，结果数保持实时增长）。单测 **1145**、E2E 全绿；exe **38.8MB**。详见 `CHANGELOG.md`。
 > **🆕 v0.8.7 亮点**：**提示词折叠 + 中断修复 + 侧边栏记忆** —— 正向 / 反向提示词标题新增「折叠 / 展开」，反向默认折叠、标签块同步收起；折叠状态按**生成模式**隔离（默认 / 多人 / 高清 / Anima / 三视图 / 数据集），不再互相串。中断改为**先清空等待队列、再全局中断**，前端补上 `execution_interrupted` 与批次运行 token：中断后立即重新开始，旧批次不会恢复、旧结果不会混进新任务。侧边栏「收起 / 展开」状态跨重启持久化，只在跨 1024px 断点时自动收起。单测 **1130**、Go 测试全绿；exe **38.8MB**。详见下方「### 54」。
@@ -605,6 +606,17 @@ ComfyUI-XYZ-Web.exe --web          # 兼容模式：本地服务 + 浏览器
   - 队列面板兼容当前 ComfyUI：`DELETE /queue` 自动转成 `POST /queue {"delete":[...]}`，旧版空数组清空写法转成 `{"clear":true}`。
 - **侧边栏记忆**：`isAppSidebarCollapsed` 改为 `comfyui_xyz_sidebar_collapsed` 持久化（服务端 ui-state），重启恢复上次状态；只在窗口跨过 1024px 断点时自动收起/展开，普通缩放不再覆盖手动选择。
 - **验证**：单测 **1130（77 文件）** 全绿（新增「中断后立刻重开，旧批次不恢复」竞态用例）；`tsc --noEmit`、`eslint src --max-warnings 0`、`go vet ./...`、`go test ./...` 全绿。真实 ComfyUI 0.45.3：排队 A/B 后中断 → 队列清空；再提交 C → 队列只有 C。
+
+### 55. 造型台同步 Wardrobe V6 v6.30（v0.9.0）
+
+- **数据**：场景 782（搭配 263 / 姿势 96 / 特写 63 / 艺术 153 / NSFW 107 / 武器 100）、服装库 167 套（L0 84 / L1 36 / L2 21 / L3 18 / L4 8）、角色服装预设 2800 套（297 位多套角色）、词条选项 1139、角色 2432。新增 562 张场景预览图（7.76MB）与 120 张服装预览图（1.87MB），manifest 生成 `sceneThumbIds` / `outfitThumbIds` 两份 id 清单供 UI 判存在。
+- **官方预设压过场景推荐服装**：`sceneClothing.ts` 新增 `stateIsNude()`（只认 completely nude / topless / bottomless / nude with accessories only，`partially undressed` 不算）、`sceneClothingIsSubject()`（换装间 / 试衣间 / 丝袜 / 鞋跟特写 / near 组共 19 类 + `sc_sock_` 前缀）、`stripSceneClothing()`（逐项清 `n_extra`、逐句清场景自然语言，改过的句子进 `_nl_dynamic`）。单人路径：裸体或主体是衣物 → 预设让路；否则清掉场景服装描述。双人路径额外要求「前 3 位角色都有预设」才清场景服装（有人没预设时，场景那套是他唯一的衣服）。
+- **场景地点锚点 + 泳装硬禁**：`scenes.ts` 新增 `pinnedSceneId()`（forced，或权重里唯一 3.0 的场景，且档位够）与 `scenePlace()`；抽取时只对 `outfit` 字段用「场景 place」参与 `styleBans` / `styleBias`，并给出「场景锚点（library）→ 整套服装剔除 N 项泳装」的报告。
+- **姿势内容包**：`posePack.ts` 移植 `POSE_PACK_NL`、`POSE_ACT_MAP`、`POSE_TRI_REAR`，`ensureLevelFloor` 增加 `cap / capAuto` 参数，命中姿势场景时按档位补 `n_fabric / n_state / n_theme / n_act` 与取景句并闭麦场景写死的服装字段，抽完按词条上限裁剪；`repair.ts` 的 `nlSentences()` 登记全部姿势句组合（含 base + extra + theme），否则 F11 报超长未登记标签。
+- **画幅三态覆盖层**：`scenes.ts` 新增 `applySceneAspectOverlay()` / `sceneAspectsUser()` / `nextSceneAspect()`，`sceneAspect()` 走「用户覆盖 → 生成映射 → 通」，场景卡片徽标变可点击三态循环按钮。
+- **服装池**：`outfitLibrary.ts` 新增 `normalizePool()` / `resolveLibraryPick()` / `setLibraryPoolLast()` / `setLibraryPoolLastHook()`，`libraryOutfit(lv, item)` 支持「本次不套用」（空三元组）、`effectiveOutfit(..., pick)` 与 `duo.ts` 两个函数透传；抽取结束把抽到的 id 写回 `outfitLibrary.last` 并显示「上次抽到」。
+- **角色反查**：`characters.ts` 新增 `roleTagOf()`（角色库 tag / trigger / name 建索引，`resetRoleIndexes()` 同步清缓存），`outfitRec()` 先查索引、前缀兜底取「括号最少、键最短」。
+- **验证**：`tsc --noEmit` 0 错误；单测 **1188（86 文件）** 全绿，其中同 seed 对拍 **201/201** 与插件逐字一致；夹具与四张词条表均由 `export-wardrobe-fixtures.py` / `export-wardrobe-tables.py` 从上游 v6.30.0 重生成（`--check` 全绿）。
 
 ---
 

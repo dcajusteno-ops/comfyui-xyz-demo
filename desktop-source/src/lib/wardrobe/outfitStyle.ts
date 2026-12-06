@@ -30,6 +30,7 @@ export function resetOutfitStyleCache(): void {
   compatMap = null;
   preferMap = null;
   styleKeyByZh = null;
+  swimOutfitSet = null;
 }
 
 function ensureMaps(): void {
@@ -100,12 +101,31 @@ export function anchorOf(state: Record<string, unknown>, choice = "随机"): [st
   return ["", ""];
 }
 
+let swimOutfitSet: Set<string> | null = null;
+
+/** v6.16.0：所有风格里带 `swim` 的整套服装（`_swim_outfits()`）。 */
+export function swimOutfits(): Set<string> {
+  if (!swimOutfitSet) {
+    ensureMaps();
+    swimOutfitSet = new Set();
+    for (const [en, styles] of styleOfMap?.get("outfit") ?? new Map<string, Set<string>>()) {
+      if (styles.has("swim")) swimOutfitSet.add(en);
+    }
+  }
+  return swimOutfitSet;
+}
+
 export function styleBans(state: Record<string, unknown>, fieldKey: string, choice = "随机"): Set<string> {
   ensureMaps();
   const out = new Set<string>();
   const [anchor] = anchorOf(state, choice);
   if (!anchor) return out;
   for (const tag of styleBanMap?.get(`${anchor}${SEP}${fieldKey}`) ?? []) out.add(tag);
+  // v6.16.0：非泳装锚点**硬剔除**整套泳装（软降权压不住 10 条泳装 vs 60 条其它）。
+  // fail-open：池子被剔空时由调用方回原池。
+  if (fieldKey === "outfit" && anchor !== "swim") {
+    for (const tag of swimOutfits()) out.add(tag);
+  }
   const outfit = String(state.outfit ?? "").trim().toLowerCase();
   if (outfit) {
     for (const tag of anchorBanMap?.get(outfit)?.get(fieldKey) ?? []) out.add(tag);

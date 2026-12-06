@@ -7,7 +7,7 @@
  *   · 六套日常模板一键填充（fields 全部是词库合法原文）。
  */
 import { useMemo, useState } from "react";
-import { Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Lock, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { OUTFIT_FIELDS } from "../../../lib/wardrobe/characters";
 import { fieldByKey } from "../../../lib/wardrobe/levels";
 import type {
@@ -139,21 +139,29 @@ export function WardrobeOutfitDialog({
                 <em>
                   L{item.level ?? 0}
                   {item.verified ? " · 已实测" : ""} · {item.id}
+                  {item.official && <span className="wd-outfit-official">官方</span>}
                 </em>
                 <span>{[...(item.tags ?? [])].slice(0, 5).join(", ")}</span>
               </div>
               <button type="button" className="wd-link-btn" onClick={() => startEdit(item)}>
                 编辑
               </button>
-              <button
-                type="button"
-                className="wd-icon-btn"
-                onClick={() => onDelete(item.id)}
-                title="删除这一套"
-                aria-label="删除"
-              >
-                <Trash2 size={13} />
-              </button>
+              {item.official ? (
+                // v6.29.0：官方预设不可删（插件的 `delete_outfit` 也直接抛错）
+                <span className="wd-icon-btn is-locked" title="官方服装预设，不支持删除（可启用 / 编辑覆盖）" aria-label="官方预设不可删除">
+                  <Lock size={12} />
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="wd-icon-btn"
+                  onClick={() => onDelete(item.id)}
+                  title="删除这一套"
+                  aria-label="删除"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
             </div>
           ))}
           {!list.length && <div className="wd-empty">这个角色还没有服装预设</div>}

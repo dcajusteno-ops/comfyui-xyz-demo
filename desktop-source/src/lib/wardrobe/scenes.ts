@@ -94,10 +94,104 @@ export function sceneAspects(): Record<string, { a: string; why?: string }> {
   return aspectsCache;
 }
 
-/** 单条场景的推荐画幅；没标注的按 `both`（竖横都行）。 */
-export function sceneAspect(presetId: string): "portrait" | "landscape" | "both" {
-  const aspect = sceneAspects()[String(presetId ?? "")]?.a;
+/* ------------------------------------------------------------------ *
+ * 场景画幅用户覆盖层（v6.28.0 旁挂状态）
+ *
+ * 插件侧落 `presets/scene_aspect_user.json`（v6.30 起改原子写）；面板里点徽标
+ * 三态循环（竖 → 横 → 通）改的就是这一层。换算顺序必须与插件
+ * `scene_aspect()` 一致：用户覆盖 → 旁挂表生成值 → `both`。
+ * ------------------------------------------------------------------ */
+
+export type SceneAspect = "portrait" | "landscape" | "both";
+
+let aspectUser: Record<string, SceneAspect> = {};
+
+/**
+ * 把 `ui.aspectOverride` 灌进引擎。非法值一律丢弃（与 `scene_aspect_user()`
+ * 的归一化同口径：只认三态，键去空白）。
+ */
+export function applySceneAspectOverlay(next: Record<string, string> | null | undefined): void {
+  const out: Record<string, SceneAspect> = {};
+  for (const [id, value] of Object.entries(next ?? {})) {
+    const key = String(id ?? "").trim();
+    const aspect = String(value ?? "").trim().toLowerCase();
+    if (!key) continue;
+    if (aspect === "portrait" || aspect === "landscape" || aspect === "both") out[key] = aspect;
+  }
+  aspectUser = out;
+}
+
+/** 当前用户覆盖表（只读快照；面板/测试用）。 */
+export function sceneAspectsUser(): Record<string, SceneAspect> {
+  return { ...aspectUser };
+}
+
+/** 三态循环：竖 → 横 → 通 → 竖（v6.28.0「画幅徽标三态循环」）。 */
+export function nextSceneAspect(value: string): SceneAspect {
+  if (value === "portrait") return "landscape";
+  if (value === "landscape") return "both";
+  return "portrait";
+}
+
+/** 这一条是不是用户覆盖出来的（与生成值区分：徽标画虚线）。 */
+export function sceneAspectIsUser(presetId: string): boolean {
+  return Boolean(aspectUser[String(presetId ?? "")]);
+}
+
+/**
+ * 单条场景的画幅：用户覆盖 → 旁挂表生成值 → `both`（竖横都行）。
+ * 校验口径读 `sceneAspects()`（生成映射），与插件一致 —— 用户覆盖只叠在最上面。
+ */
+export function sceneAspect(presetId: string): SceneAspect {
+  const sid = String(presetId ?? "");
+  const user = aspectUser[sid];
+  if (user) return user;
+  const aspect = sceneAspects()[sid]?.a;
   return aspect === "portrait" || aspect === "landscape" ? aspect : "both";
+}
+
+/**
+ * v6.16.0：**抽取开始前**就能唯一确定的那条场景 id；不确定时返回 ""。
+ *
+ * 为什么需要它：`n_canon` 在段序里排**最后**（canon 段），而 `outfit` 在
+ * ⑥ `cloth_sfw`、`place` 在 ⑨ `scene` —— 也就是说「抽整套服装」发生时
+ * `state.n_canon` **永远是空的**，拿它换算服装锚点的补丁全是死代码。结果：
+ * 显式套用「修道院回廊」时，服装锚点算的是随机预抽的 place（可能是 beach），
+ * 泳装硬禁失效。
+ *
+ * 判据只看「已经拍板的事实」，不猜：
+ *   · `forced.n_canon`（面板强推 / 勾选池随机）→ 就是它；
+ *   · 权重袋里 `n_canon` 恰好**一个**选项被点到 3.0（面板「套用场景」就是这么
+ *     写的，见 `userPinnedScene`）→ 就是它；
+ *   · 其余（整库随机 / 一条都不出）→ ""，调用方按「锚点不可知」处理。
+ *
+ * 给了 `level` 就要求该场景**在档**（`canonLevel <= level`）—— 否则它会被档位
+ * 闸门剔出候选、由引擎改抽别的场景，拿它的 place 当锚点反而算错。
+ */
+export function pinnedSceneId(
+  weights: WardrobeWeights | null | undefined,
+  forced: Record<string, string> | null | undefined = null,
+  level: number | null = null,
+): string {
+  let sid = String(forced?.n_canon ?? "").trim();
+  if (sid) {
+    if (!sceneIndex().has(sid)) sid = "";
+  } else {
+    const bag = weights?.options?.n_canon ?? {};
+    const hits = Object.keys(bag).filter(
+      (key) => Number(bag[key]) >= WEIGHT_MAX && sceneIndex().has(String(key)),
+    );
+    sid = hits.length === 1 ? hits[0] : "";
+  }
+  if (!sid) return "";
+  if (level !== null && level !== undefined && canonLevel(sid) > Number(level)) return "";
+  return sid;
+}
+
+/** 场景写死的 `place`（没有就返回 ""）。 */
+export function scenePlace(presetId: unknown): string {
+  const rec = sceneIndex().get(String(presetId ?? ""));
+  return String(rec?.tags?.place ?? "").trim();
 }
 
 /** 全部预设：法典 14 组 + 场景库，合并成唯一入口。 */

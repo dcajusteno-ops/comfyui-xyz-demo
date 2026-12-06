@@ -13,6 +13,7 @@ import type {
   WardrobeLastResult,
   WardrobeNearBase,
   WardrobeOutfitSet,
+  WardrobeOutfitPoolState,
   WardrobeOutfitStore,
   WardrobePickPoolState,
   WardrobePreset,
@@ -94,7 +95,13 @@ export function defaultWardrobeState(): WardrobeUiState {
     duoRoleFill: true,
     drySkin: { enabled: false, groups: [...WARDROBE_DRY_SKIN_GROUPS], onlyTags: "" },
     pickPool: { enabled: false, mode: "", ids: [] },
-    outfitLibrary: { active: "", overrides: { socks: "", shoes: "" }, sceneOverride: false },
+    outfitLibrary: {
+      active: "",
+      overrides: { socks: "", shoes: "" },
+      sceneOverride: false,
+      pool: { enabled: false, cats: [], maxLevel: 4, ids: [] },
+      last: "",
+    },
     forceRole: "",
     applyMode: "append",
     qualityPrefix: false,
@@ -110,6 +117,10 @@ export function defaultWardrobeState(): WardrobeUiState {
       charPageSize: 60,
       sceneGroup: "sfw",
       sceneQuery: "",
+      aspectOverride: {},
+      showSceneThumbs: true,
+      showOutfitThumbs: true,
+      autoLevel: true,
     },
   };
 }
@@ -229,6 +240,26 @@ export function normalizeWardrobeState(merged: WardrobeUiState): WardrobeUiState
     shoes: String(overrides.shoes ?? "").trim().toLowerCase().slice(0, 60),
   };
   lib.sceneOverride = lib.sceneOverride === true;
+  // ── v6.23.0 服装池：分类走白名单（历史 `nsfw` 归一成 `nsfw_outfit`），
+  //    档位上限 0-4，ids 去重；池开着但没有可选条件 = 全库随机（合法）
+  const rawPool = (lib.pool ?? {}) as Partial<WardrobeOutfitPoolState>;
+  const poolCats: string[] = [];
+  for (const raw of Array.isArray(rawPool.cats) ? rawPool.cats : []) {
+    let id = String(raw ?? "").trim().toLowerCase();
+    if (!id) continue;
+    if (id === "nsfw") id = "nsfw_outfit";
+    if (!poolCats.includes(id)) poolCats.push(id);
+  }
+  const maxLevel = Math.trunc(Number(rawPool.maxLevel ?? 4));
+  lib.pool = {
+    enabled: rawPool.enabled === true,
+    cats: poolCats.slice(0, 20),
+    maxLevel: Number.isFinite(maxLevel) ? Math.max(0, Math.min(4, maxLevel)) : 4,
+    ids: Array.from(
+      new Set((Array.isArray(rawPool.ids) ? rawPool.ids : []).map((x) => String(x ?? "").trim()).filter(Boolean)),
+    ).slice(0, 400),
+  };
+  lib.last = String(lib.last ?? "").trim().toLowerCase().slice(0, 60);
   state.outfitLibrary = lib;
 
   state.nearBase = normalizeNearBase(state.nearBase);
@@ -270,6 +301,18 @@ export function normalizeWardrobeState(merged: WardrobeUiState): WardrobeUiState
   ui.view = (WARDROBE_VIEWS as readonly string[]).includes(String(ui.view))
     ? (String(ui.view) as WardrobeUiState["ui"]["view"])
     : "chars";
+  // v6.28.0 画幅手改层：值只认三态；key 留给引擎按场景 id 查（不在这里比对 782 条数据）
+  const aspects: Record<string, "portrait" | "landscape" | "both"> = {};
+  for (const [id, value] of Object.entries(ui.aspectOverride ?? {})) {
+    const key = String(id ?? "").trim();
+    const v = String(value ?? "").trim().toLowerCase();
+    if (!key || !["portrait", "landscape", "both"].includes(v)) continue;
+    aspects[key] = v as "portrait" | "landscape" | "both";
+  }
+  ui.aspectOverride = aspects;
+  ui.showSceneThumbs = ui.showSceneThumbs !== false;
+  ui.showOutfitThumbs = ui.showOutfitThumbs !== false;
+  ui.autoLevel = ui.autoLevel !== false;
   ui.sceneTab = (WARDROBE_SCENE_TABS as readonly string[]).includes(String(ui.sceneTab))
     ? (String(ui.sceneTab) as WardrobeUiState["ui"]["sceneTab"])
     : "pair";

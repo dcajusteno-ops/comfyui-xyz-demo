@@ -47,7 +47,9 @@ import {
 } from "./characters";
 import { collect } from "./collect";
 import { duoAppearanceText, duoFeatText, duoOutfitText } from "./duo";
-import { effectiveOutfit } from "./outfitLibrary";
+import { effectiveOutfit, resolveLibraryPick, setLibraryPoolLast } from "./outfitLibrary";
+import type { LibraryPick } from "./outfitLibrary";
+import { sceneClothingIsSubject, stateIsNude, stripSceneClothing } from "./sceneClothing";
 import { GARMENT_FIELDS } from "./outfitTriplet";
 import { nearSlimProfile, slimWeightsForNear } from "./near";
 import { stripSkinMoisture } from "./skinMoisture";
@@ -65,6 +67,7 @@ import {
   targetNum,
 } from "./levels";
 import { bansFor, biasFor, handSlot, handSlotState } from "./link";
+import { poseLevelPack, poseNlResync } from "./posePack";
 import {
   allowedOutfit,
   colorize,
@@ -73,6 +76,7 @@ import {
   resolveChoice,
   styleBans,
   styleBias,
+  swimOutfits,
 } from "./outfitStyle";
 import { clampProb, deriveSeed, pyRound, WardrobeRandom } from "./rng";
 import { repairTags } from "./repair";
@@ -82,7 +86,9 @@ import {
   applyPreset,
   canon,
   canonPoolForDraw,
+  pinnedSceneId,
   sceneLevelLayered,
+  scenePlace,
   sceneSaysNoRole,
   sceneIndex,
   tagCapFor,
@@ -401,6 +407,17 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
     const preRng = passRng.clone();
     // v4.3.0：被调过权重的字段一律必抽（中间值才有意义）
     const tuned = tunedWeightFields(weights);
+    // v6.16.0：`n_canon` 在段序末尾（canon 段），而 `outfit` 在 ⑥ cloth_sfw ——
+    // 抽整套服装时 `st.n_canon` **永远是空的**。显式套用（面板 / 勾选池 /
+    // 权重 3.0）的场景要**提前**算出 place 锚点，否则泳装硬禁按随机 place 算
+    // （实测显式「修道院回廊」时锚点算成 beach → 泳装硬禁失效）。
+    const pinnedPlace = scenePlace(pinnedSceneId(weights, F, lv));
+    /** 服装风格判据用的 state 视图：有显式场景就换成场景自带的 place。 */
+    const anchorSt = (s: Record<string, unknown>): Record<string, unknown> => {
+      if (!pinnedPlace) return s;
+      if (String(s.place ?? "") === pinnedPlace) return s;
+      return { ...s, place: pinnedPlace };
+    };
 
     const prePlace = () => {
       const key = "place";
@@ -459,12 +476,26 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
         const forcedPool =
           rolePick && CHAR_APPEAR_FIELDS.has(key) ? [] : forcedOptionPool(pool, key, weights);
         // 显式指令 > 风格收敛：有必现项时不再做风格收窄/剔除
+        // v6.16.0：整套服装走 `anchorSt()` —— 显式场景的 place 才是锚点
+        // （抽服装时 state 里还没有 n_canon）。
+        const ast = key === "outfit" ? anchorSt(st) : st;
         if (!forcedPool.length) {
           if (key === "outfit") pool = allowedOutfit(pool, outfitStyle);
-          const sbans = styleBans(st, key, outfitStyle);
+          const sbans = styleBans(ast, key, outfitStyle);
           if (sbans.size) {
             const kept = pool.filter((it) => !sbans.has(it[1]));
-            if (kept.length) pool = kept;
+            if (kept.length && kept.length !== pool.length) {
+              if (key === "outfit") {
+                const swim = swimOutfits();
+                const nSwim = pool.filter((it) => sbans.has(it[1]) && swim.has(it[1])).length;
+                if (nSwim && pinnedPlace) {
+                  nt.push(`场景锚点（${pinnedPlace}）→ 整套服装剔除 ${nSwim} 项泳装（非泳装场景硬禁）`);
+                }
+              }
+              pool = kept;
+            } else if (kept.length) {
+              pool = kept;
+            }
           }
         }
         if (!pool.length) continue;
@@ -473,7 +504,7 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
           if (!(preRng.random() < clampProb(effP * sw * fw * lb))) continue;
         }
         const pick = weightedPick(preRng, forcedPool.length ? forcedPool : pool, (it) =>
-          optionWeight(weights, key, it[1]) * sw * fw * styleBias(st, key, it[1], outfitStyle),
+          optionWeight(weights, key, it[1]) * sw * fw * styleBias(ast, key, it[1], outfitStyle),
         );
         if (!pick) continue;
         pre.set(key, pick);
@@ -640,7 +671,11 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
         }
         if (!pool.length) continue;
 
-        let bans = new Set([...bansFor(st, key), ...styleBans(st, key, outfitStyle)]);
+        // v6.16.0：整套服装走同一个 `anchorSt()`（显式场景的 place 为锚点）。
+        // 旧写法读 `st.n_canon` —— `canon` 段在段序末尾，抽服装时它永远是空的，
+        // 等于没生效。
+        const bst = key === "outfit" ? anchorSt(st) : st;
+        let bans = new Set([...bansFor(bst, key), ...styleBans(bst, key, outfitStyle)]);
         // 点名了「体位」时，动作候选还要额外避让那一条（以及它避让的动作）
         if (key === "n_act") {
           const forcedPos = forcedOptionPool(fieldByKey("n_pos")?.field.opts ?? [], "n_pos", weights);
@@ -684,12 +719,14 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
         }
         if (!take) continue;
 
+        // v6.16.0：整套服装的锚点换成显式场景的 place（与剔除同一视图）
+        const sst = key === "outfit" ? anchorSt(st) : st;
         const pick = weightedPick(passRng, forcedPool.length ? forcedPool : pool, (it) =>
           optionWeight(weights, key, it[1]) *
           sw *
           fw *
           biasFor(st, key, it[1]) *
-          styleBias(st, key, it[1], outfitStyle) *
+          styleBias(sst, key, it[1], outfitStyle) *
           fieldOptionBias(key, outfitStyle, it[1]),
         );
         if (!pick) {
@@ -877,6 +914,19 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
       }
     }
 
+    // ── v6.23.0：服装库池化随机（一次 pass 只解析一次）──────────────────
+    // 落点必须在**所有字段抽完之后**：`anchorOf(st)` / `anchorSt(st)` 要的是已落定
+    // 的 place 与 n_canon（v6.16.0「锚点算成随机预抽的 place」那个坑的教训）。
+    // 解析结果存进 st，供 `collectWithFeat` 里的单人路径复用 —— 三处调用点必须
+    // 共用同一个 pick（设计稿不变式 2）。
+    const libPick: LibraryPick | null = (() => {
+      const picked = resolveLibraryPick(lv, seed, st, outfitStyle);
+      if (!picked.on) return null;
+      if (picked.why) nt.push(picked.why);
+      return picked;
+    })();
+    if (libPick) st._lib_pick = libPick;
+
     if (st.role) {
       if (triggers.length >= 2) {
         const forcedKeys = new Set(((st._forced_tags as Array<[string, string, string]> | undefined) ?? []).map((f) => f[0]));
@@ -894,13 +944,13 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
           st._appearance = "multi";
           nt.push("多位角色：已跳过外貌对齐（各自保留官方特征）");
         }
-        // v6.6.1：场景点名闭麦衣物时双人也让路（与单人同一判据）
+        // v6.30.0：让路判据换成「裸体 / 场景主体就是衣物」两种（理由见单人路径）
         const sceneHasOutfit = Boolean(st._scene_has_outfit);
-        const sceneNoOutfit = Boolean(st._scene_no_outfit);
-        const duoOutfit = sceneNoOutfit ? "" : duoOutfitText(triggers, lv, sceneHasOutfit);
-        if (sceneNoOutfit && triggers.slice(0, 3).some((t) => outfitItem(t)) &&
+        const duoNude = stateIsNude(st) || sceneClothingIsSubject(st.n_canon);
+        const duoOutfit = duoNude ? "" : duoOutfitText(triggers, lv, sceneHasOutfit, libPick);
+        if (duoNude && triggers.slice(0, 3).some((t) => outfitItem(t)) &&
             !nt.some((n) => n.includes("角色服装预设让路"))) {
-          nt.push("角色服装预设让路：本场景点名闭麦衣物（全裸 / 换装中），双人也按此处理");
+          nt.push("角色服装预设让路：本轮点名裸体或场景主体就是衣物，双人也按此处理");
         }
         if (duoOutfit) {
           st._duo_outfit = duoOutfit;
@@ -914,12 +964,28 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
           for (const key of [...duoDrop].sort()) {
             if (!forcedKeys.has(key) && st[key]) st[key] = "";
           }
+          // v6.30.0：官方预设压过场景推荐服装 → 场景文本里的衣服描述也要清。
+          // 只在**这一轮所有人都有预设**时清：有人没预设时，场景那套是那人唯一
+          // 的衣服来源，清了就没衣服。
+          if (triggers.slice(0, 3).every((t) => outfitItem(t))) {
+            const rm = stripSceneClothing(st);
+            if (rm.length) {
+              st._scene_has_outfit = false;
+              if (!nt.some((n) => n.includes("压过场景推荐服装"))) {
+                nt.push(
+                  `官方预设压过场景推荐服装 → 已清掉场景里的服装描述：${rm.slice(0, 4).join("、")}${
+                    rm.length > 4 ? "…" : ""
+                  }`,
+                );
+              }
+            }
+          }
           nt.push("多位角色：服装按人绑定（各自启用中的预设）");
         } else if (triggers.slice(0, 3).some((t) => outfitItem(t))) {
           nt.push("⚠️ 多位角色：服装预设里没有可写入的标签（或档位不足）→ 共享服装字段按随机处理");
         }
         if (appearanceFollow) {
-          const duoFeat = duoFeatText(triggers, seed, lv, sceneHasOutfit);
+          const duoFeat = duoFeatText(triggers, seed, lv, sceneHasOutfit, libPick);
           if (duoFeat) {
             st._duo_feat = duoFeat;
             dynamic.add(duoFeat.trim().toLowerCase());
@@ -1022,15 +1088,48 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
       let oex: string[];
       let odrop: string[];
       let oset: Record<string, string>;
-      [oex, odrop, oset] = effectiveOutfit(String(st.role ?? ""), lv, Boolean(st._scene_has_outfit));
-      // v6.6.1：场景**点名闭麦衣物**（全裸）时角色预设也让路 —— 否则
-      // "她穿着白背心黑裙"与 "completely nude" 会同时进正文。
-      if (oex.length && st._scene_no_outfit) {
+      [oex, odrop, oset] = effectiveOutfit(
+        String(st.role ?? ""),
+        lv,
+        Boolean(st._scene_has_outfit),
+        (st._lib_pick as LibraryPick | null | undefined) ?? null,
+      );
+      // v6.30.0：官方预设启用后**最高权重** —— 场景自带的推荐服装（浴衣 / 婚纱 /
+      // 校服 / 泳装 / 浴巾 / 只穿一件）一律失效。两种例外与裸体场景同档：
+      //   ① `stateIsNude()` —— 点名裸体（含 L3/L4 姿势内容包补进来的）；
+      //   ② `sceneClothingIsSubject()` —— 鞋跟特写 / 丝袜 / 换装中这类，
+      //      主体就是那块布料，压掉之后场景本身不成立。
+      const nudeNow = stateIsNude(st);
+      const presetYields = nudeNow || sceneClothingIsSubject(st.n_canon);
+      if (oex.length && presetYields) {
         oex = [];
         odrop = [];
         oset = {};
+        // 密度重试每轮都会走到这里 —— 只报一次（按 notes 去重，
+        // 不能只靠 st 上的 flag：每轮 _one_pass 都是新 state）
         if (!notes.some((n) => n.includes("角色服装预设让路"))) {
-          notes.push("角色服装预设让路：本场景点名闭麦衣物（全裸 / 换装中），穿与不穿不能同时成立");
+          notes.push(
+            `角色服装预设让路：本轮${
+              nudeNow
+                ? "点名裸体（场景或档位内容包），穿与不穿不能同时成立"
+                : "的主体就是衣物（特写 / 丝袜 / 换装中），压掉之后场景不成立"
+            }`,
+          );
+        }
+      } else if (oex.length) {
+        // 预设赢下这一轮 → 场景自己的衣服描述必须同步清掉：结构化字段由下面的
+        // `odrop` 清，文本（`n_extra` / `scene_nl`）走这里，否则「她把白婚纱穿在
+        // 身上」会和预设标签一起进正文。
+        const rm = stripSceneClothing(st);
+        if (rm.length) {
+          st._scene_has_outfit = false;
+          if (!notes.some((n) => n.includes("压过场景推荐服装"))) {
+            notes.push(
+              `官方预设压过场景推荐服装 → 已清掉场景里的服装描述：${rm.slice(0, 4).join("、")}${
+                rm.length > 4 ? "…" : ""
+              }`,
+            );
+          }
         }
       }
       if (oex.length) {
@@ -1149,11 +1248,16 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
     new Set([...locks, ...Object.keys(forced)]),
     String(state.n_canon ?? ""),
     new WardrobeRandom(deriveSeed(variantSeed, "level_floor", lv)),
+    cap,
+    autoCap,
   );
   if (floor.length) {
     notes.push(...floor);
     const clearedAfterFloor = sanitize(state, weights);
     if (clearedAfterFloor.length) notes.push(`保底后消解：${clearedAfterFloor.join("、")}`);
+    // v6.12.0：姿势包追加句与 `n_state` 的实际去留对齐
+    const nlFix = poseNlResync(state);
+    if (nlFix) notes.push(nlFix);
     if (floor[0].includes("补 `") && effectiveLevelOf(state) < lv) {
       notes.push(`高等级保底失效：补的锚点被互斥消解清掉，本张实际 L${effectiveLevelOf(state)} < 选 L${lv}`);
     }
@@ -1212,6 +1316,10 @@ export function draw(input: WardrobeDrawInput = {}): WardrobeDrawResult {
     }
   }
   const outText = outTags.join(", ");
+  // v6.23.0：记下本轮池化抽到的套（面板「上次抽到：XX」）。失败静默 ——
+  // 这是展示用信息，不能因为它毁掉一次出图；值没变时模块内部不写。
+  const pickedOut = (state._lib_pick as LibraryPick | null | undefined) ?? null;
+  if (pickedOut?.on && pickedOut.item) setLibraryPoolLast(pickedOut.item.id);
   const drawnItems: WardrobeDrawnItem[] = chosen.drawn.map(([field, zh, en, num, weight]) => ({
     field,
     zh,
@@ -1286,11 +1394,29 @@ export function ensureLevelFloor(
   locks: Set<string>,
   presetId: string,
   rng: WardrobeRandom,
+  cap: number | null = null,
+  capAuto = false,
 ): string[] {
   if (lv <= 0) return [];
+  const dropped = new Set(sceneIndex().get(String(presetId ?? ""))?.drop_fields ?? []);
+  // v6.12.0：姿势库走专属内容包（补整套状态/露出 + 追加文案），不再走下面
+  // 「补 1 个锚点」的通用分支 —— 通用分支会补出 `n_pos=upright straddle`
+  // 这种与 `pose_base` 打架的姿势。
+  // ⚠️ 位置必须在 `real >= lv` 的早退**之前**：随机填充可能已经补了个 `n_act`
+  //    把档位数字凑够，但画面还穿着衣服。
+  const pack = poseLevelPack(state, lv, weights, locks, dropped, presetId, rng);
+  if (pack) {
+    // v6.13.0：姿势包是在 `trimToCap` **之后**才写的，容易把标签顶过上限；
+    // 人数可能刚被改成双人，所以上限要按**当前人数**重算。
+    if (cap) {
+      const limit = capAuto ? tagCapFor(String(state.count ?? "")) : Math.trunc(cap);
+      const trimmed = trimToCap(state, limit, weights);
+      if (trimmed.length) pack.push(`姿势包后裁到上限：${trimmed.join("、")}`);
+    }
+    return pack;
+  }
   const real = effectiveLevelImpl(state);
   if (real >= lv) return [];
-  const dropped = new Set(sceneIndex().get(String(presetId ?? ""))?.drop_fields ?? []);
   const forcedKeys = new Set(((state._forced_tags as Array<[string, string, string]> | undefined) ?? []).map((f) => f[0]));
   const tried: string[] = [];
   for (const key of LEVEL_FLOOR_ORDER) {

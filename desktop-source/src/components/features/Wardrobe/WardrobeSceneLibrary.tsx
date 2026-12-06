@@ -1,9 +1,17 @@
 import { useMemo, useState } from "react";
 import { Film, Heart, RotateCcw, Search, Star, Wand2, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
-import { sceneAspect, sceneGroups, sceneList } from "../../../lib/wardrobe/scenes";
+import {
+  applySceneAspectOverlay,
+  nextSceneAspect,
+  sceneAspect,
+  sceneAspectIsUser,
+  sceneGroups,
+  sceneList,
+} from "../../../lib/wardrobe/scenes";
 import { setUi } from "../../../lib/wardrobe/state";
 import { nearPartOf, nearSlimProfile, NEAR_VISIBLE } from "../../../lib/wardrobe/near";
+import { hasSceneThumb, sceneThumbUrl } from "../../../lib/wardrobe/thumbs";
 import type { WardrobeScene, WardrobeUiState } from "../../../lib/wardrobe/types";
 import { WardrobePickPoolBar } from "./WardrobePickPoolBar";
 import { AnimaSelect } from "../AnimaLibrary/AnimaSelect";
@@ -77,6 +85,17 @@ export function WardrobeSceneLibrary({
 
   const activeSub = subOptions.includes(sub) ? sub : "all";
 
+  // v6.28.0：点徽标三态循环（竖 → 横 → 通 → 竖），落到 `ui.aspectOverride`。
+  // 覆盖层同时也立刻灌进引擎 —— 否则徽标要等面板 effect 重跑才变色。
+  const cycleAspect = (id: string) => {
+    const next = nextSceneAspect(sceneAspect(id));
+    setState((prev) => {
+      const aspectOverride = { ...prev.ui.aspectOverride, [id]: next };
+      applySceneAspectOverlay(aspectOverride);
+      return setUi(prev, { aspectOverride });
+    });
+  };
+
   const filtered = useMemo(
     () =>
       scenes.filter((scene) => {
@@ -105,7 +124,9 @@ export function WardrobeSceneLibrary({
           scene.id.toLowerCase().includes(query)
         );
       }),
-    [activeSub, allowedGroups, aspect, favOnly, favorites, group, query, scenes, tab],
+    // sceneAspect() 读的是模块级画幅覆盖层，只有 ui.aspectOverride 变化时才需要重算
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeSub, allowedGroups, aspect, favOnly, favorites, group, query, scenes, tab, state.ui.aspectOverride],
   );
 
   const activeScene = state.weights.options.n_canon
@@ -177,6 +198,14 @@ export function WardrobeSceneLibrary({
         <label className="wd-mini-check">
           <input type="checkbox" checked={favOnly} onChange={(event) => setFavOnly(event.target.checked)} />
           仅收藏
+        </label>
+        <label className="wd-mini-check" title="在卡片里展示场景预览图（v6.19；缺图的条目不展示）">
+          <input
+            type="checkbox"
+            checked={state.ui.showSceneThumbs !== false}
+            onChange={(event) => setState((prev) => setUi(prev, { showSceneThumbs: event.target.checked }))}
+          />
+          预览图
         </label>
         {activeScene && (
           <button type="button" className="wd-link-btn" onClick={onClear}>
@@ -254,6 +283,18 @@ export function WardrobeSceneLibrary({
                   {favorites.has(scene.id) ? <Star size={13} /> : <Heart size={13} />}
                 </button>
               </div>
+              {state.ui.showSceneThumbs !== false && hasSceneThumb(scene.id) && (
+                <figure className="wd-scene-shot">
+                  <img
+                    src={sceneThumbUrl(scene.id)}
+                    alt={scene.zh}
+                    loading="lazy"
+                    decoding="async"
+                    title="点一下在新标签页看原图"
+                    onClick={() => window.open(sceneThumbUrl(scene.id), "_blank")}
+                  />
+                </figure>
+              )}
               {scene.desc && <div className="wd-scene-desc">{scene.desc}</div>}
               <div className="wd-scene-tags">
                 {Object.values(scene.tags ?? {})
@@ -266,9 +307,15 @@ export function WardrobeSceneLibrary({
                 {scene.extra && <span className="wd-scene-tag is-extra">{scene.extra}</span>}
               </div>
               <div className="wd-scene-meta">
-                <span className={`wd-scene-aspect-badge is-${value}`} title={`推荐画幅：${ASPECT_LABEL[value]}`}>
+                <button
+                  type="button"
+                  className={`wd-scene-aspect-badge is-${value}${sceneAspectIsUser(scene.id) ? " is-user" : ""}`}
+                  title={`画幅：${ASPECT_LABEL[value]}（点击循环 竖/横/通）`}
+                  aria-label={`场景画幅 ${ASPECT_LABEL[value]}，点击切换`}
+                  onClick={() => cycleAspect(scene.id)}
+                >
                   {ASPECT_LABEL[value]}
-                </span>
+                </button>
                   {scene.work_zh ? <span>《{scene.work_zh}》</span> : null}
                   {scene.weapon ? <span>{scene.weapon}</span> : null}
                   {scene.bg ? <span>{scene.bg}</span> : null}

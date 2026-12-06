@@ -32,9 +32,9 @@ describe("V6：自定义角色兜底", () => {
     expect(customTagsExtra(trigger)).toEqual([[], [], {}]);
   });
 
-  it("char_feat 里 body:true 的 16 条走 body 通道，其余走 tail", () => {
+  it("char_feat 里 body:true 的 17 条走 body 通道，其余走 tail", () => {
     const triggers = bodyFeatTriggers();
-    expect(triggers.length).toBe(16);
+    expect(triggers.length).toBe(17);
     for (const trigger of triggers.slice(0, 5)) expect(featGoesBody(trigger)).toBe(true);
     expect(featGoesBody("tifa lockhart, final fantasy")).toBe(false);
   });

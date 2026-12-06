@@ -35,9 +35,9 @@ import { styleChoices } from "../../../lib/wardrobe/outfitStyle";
 import { hairPickOptions } from "../../../lib/wardrobe/characters";
 import { setLevel, setUi } from "../../../lib/wardrobe/state";
 import { splitWardrobeToWorkbench } from "../../../lib/wardrobe/workbench";
-import { sceneList } from "../../../lib/wardrobe/scenes";
+import { applySceneAspectOverlay, sceneList } from "../../../lib/wardrobe/scenes";
 import { applyOutfitOverlay } from "../../../lib/wardrobe/outfits";
-import { applyLibraryOverlay } from "../../../lib/wardrobe/outfitLibrary";
+import { applyLibraryOverlay, setLibraryPoolLastHook } from "../../../lib/wardrobe/outfitLibrary";
 import {
   WARDROBE_BREAST_SIZES,
   WARDROBE_HAIR_PICKS,
@@ -190,6 +190,18 @@ export function WardrobePanel({
   useEffect(() => {
     if (data.ready) applyLibraryOverlay(wardrobe.state.outfitLibrary);
   }, [data.ready, wardrobe.state.outfitLibrary]);
+
+  // v6.23：引擎抽完服装池把结果写回状态（只用于展示「上次抽到」，不进复现）
+  useEffect(() => {
+    setLibraryPoolLastHook(wardrobe.setLibraryPoolLast);
+    return () => setLibraryPoolLastHook(null);
+  }, [wardrobe.setLibraryPoolLast]);
+
+  // v6.28.0：场景画幅用户覆盖层（ui.aspectOverride）也要灌进引擎，否则筛选与
+  // 徽标看到的仍是生成值。用户在卡片上点徽标循环三态时这里会跟着重跑。
+  useEffect(() => {
+    if (data.ready) applySceneAspectOverlay(wardrobe.state.ui.aspectOverride);
+  }, [data.ready, wardrobe.state.ui.aspectOverride]);
 
   const state = wardrobe.state;
   const lv = LEVEL_NUM[state.level] ?? 0;
@@ -417,6 +429,25 @@ export function WardrobePanel({
               <Dice5 size={11} />
             </em>
             随机
+          </button>
+          {/* v6.25.0：等级自动同步（与插件 weights_json._autoLevel 同一语义） */}
+          <button
+            type="button"
+            className={`wd-level wd-level-auto${state.ui.autoLevel !== false ? " is-on" : ""}`}
+            onClick={() =>
+              wardrobe.setState((prev) => ({
+                ...prev,
+                ui: { ...prev.ui, autoLevel: prev.ui.autoLevel === false },
+              }))
+            }
+            title={
+              state.ui.autoLevel !== false
+                ? "等级自动同步：套用场景 / 服装时把档位抬到该条目档位（只升不降，随机抽中不动）· 点按关闭"
+                : "等级自动同步已关闭：套用场景 / 服装不再改动档位 · 点按开启"
+            }
+          >
+            <em>{state.ui.autoLevel !== false ? "开" : "关"}</em>
+            自动
           </button>
         </div>
         <label className="wd-seed">
@@ -723,6 +754,8 @@ export function WardrobePanel({
               <WardrobeOutfitLibrary
                 state={state}
                 onToggleActive={wardrobe.toggleLibraryActive}
+                onToggleThumbs={wardrobe.setOutfitThumbsVisible}
+                onPool={wardrobe.setLibraryPool}
                 onOverride={wardrobe.setLibraryOverride}
                 onSceneOverride={wardrobe.setLibrarySceneOverride}
               />

@@ -11,6 +11,7 @@ import {
   headcountTags,
   isYuriCount,
   outfitFor,
+  outfitRec,
   roleOutputTag,
   roleOutputTags,
 } from "./characters";
@@ -57,27 +58,48 @@ describe("V5：正文角色 tag（Anima 官方写法）", () => {
 });
 
 describe("V5：角色服装预设", () => {
+  // v6.30.0 数据里甘雨有 3 套（default 官方 + 夏制服 + jade_blossom），上游把
+  // `enabled` 清空了 —— 多套角色必须用户显式启用，「唯一一套 = 官方预设」那条
+  // 只覆盖只有一套的角色。测试里手动启用官方那套，才有意义。
+  function enableGanyuDefault(): void {
+    const rec = outfitRec("ganyu, genshin impact");
+    applyOutfitOverlay({
+      version: 1,
+      roles: { "ganyu_(genshin_impact)": { enabled: "default", list: rec.list ?? [] } },
+    });
+  }
+
   it("启用中的角色返回标签 + 闭麦服装字段", () => {
-    const [extras, drops, sets] = outfitFor("ganyu, genshin impact", 2);
-    expect(extras.length).toBeGreaterThan(0);
-    // V6 起甘雨的预设是「官方服装」（角 / 黑手套 / 弓），不再是 serafuku
-    expect(extras).toContain("goat horns");
-    expect(drops).toContain("outfit");
-    expect(drops).toContain("top");
-    expect(drops).toContain("bottom");
-    // 这套没有 fields → 不产生 set（旧版 serafuku 会被 _covered_by_tags 只闭麦）
-    expect(Object.keys(sets)).toHaveLength(0);
+    enableGanyuDefault();
+    try {
+      const [extras, drops, sets] = outfitFor("ganyu, genshin impact", 2);
+      expect(extras.length).toBeGreaterThan(0);
+      // V6 起甘雨的预设是「官方服装」（角 / 黑手套 / 弓），不再是 serafuku
+      expect(extras).toContain("goat horns");
+      expect(drops).toContain("outfit");
+      expect(drops).toContain("top");
+      expect(drops).toContain("bottom");
+      // 这套没有 fields → 不产生 set（旧版 serafuku 会被 _covered_by_tags 只闭麦）
+      expect(Object.keys(sets)).toHaveLength(0);
+    } finally {
+      applyOutfitOverlay(null);
+    }
   });
 
   it("单角色抽取时服装预设真的进正文", () => {
-    const result = draw({
-      level: "explicit",
-      seed: 7,
-      weights: emptyWeights(),
-      selectedRoles: ["ganyu, genshin impact"],
-    });
-    expect(result.text).toContain("goat horns");
-    expect(result.text).toContain("black gloves");
+    enableGanyuDefault();
+    try {
+      const result = draw({
+        level: "explicit",
+        seed: 7,
+        weights: emptyWeights(),
+        selectedRoles: ["ganyu, genshin impact"],
+      });
+      expect(result.text).toContain("goat horns");
+      expect(result.text).toContain("black gloves");
+    } finally {
+      applyOutfitOverlay(null);
+    }
   });
 
   it("ui-state 覆盖层能启用一套并生效", () => {

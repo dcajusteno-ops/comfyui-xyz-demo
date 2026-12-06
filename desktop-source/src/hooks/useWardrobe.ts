@@ -24,6 +24,7 @@ import {
   WARDROBE_SECTION_IDS,
 } from "../lib/wardrobe/persist";
 import { deleteOutfit, enableOutfit, upsertOutfit } from "../lib/wardrobe/outfits";
+import { outfitRec } from "../lib/wardrobe/characters";
 import { applyPresetToState, capturePreset } from "../lib/wardrobe/presets";
 import { targetNum } from "../lib/wardrobe/levels";
 import { enabledSections, toggleSelectedRole } from "../lib/wardrobe/state";
@@ -32,6 +33,7 @@ import { splitWardrobeToWorkbench } from "../lib/wardrobe/workbench";
 import { getWardrobeData } from "../lib/wardrobe/store";
 import type {
   WardrobeDrawResult,
+  WardrobeOutfitPoolState,
   WardrobeScene,
   WardrobeUiState,
 } from "../lib/wardrobe/types";
@@ -187,8 +189,9 @@ export function useWardrobe(pushToast: ToastFn) {
         for (const id of ids) options[id] = 0;
         options[scene.id] = 3;
         const currentNum = targetNum()[prev.level] ?? 0;
+        // v6.25.0：套用场景抬档受「等级自动同步」开关控制（只升不降）
         const nextLevel =
-          scene.level > currentNum
+          prev.ui.autoLevel !== false && scene.level > currentNum
             ? (["sfw", "suggestive", "explicit", "hardcore", "extreme"] as const)[scene.level] ?? prev.level
             : prev.level;
         const locks = scene.no_role && !prev.locks.includes("role") ? [...prev.locks, "role"] : prev.locks;
@@ -243,9 +246,23 @@ export function useWardrobe(pushToast: ToastFn) {
   const toggleOutfit = useCallback(
     (roleTag: string, id: string) => {
       setOutfits((prev) => enableOutfit(prev, roleTag, id));
+      // v6.25.0：套用服装时把档位抬到该套的档位（只升不降；取消启用不动档位；
+      // 与场景抬档共用「等级自动同步」开关，但档位槽互不覆盖——取消场景不会抹掉服装抬的档）
+      if (id) {
+        const item = (outfitRec(roleTag).list ?? []).find((entry) => entry.id === id);
+        const want = Math.max(0, Math.min(4, Number(item?.level ?? 0)));
+        if (item && want > 0) {
+          setState((prev) => {
+            if (prev.ui.autoLevel === false) return prev;
+            const cur = targetNum()[prev.level] ?? 0;
+            if (want <= cur) return prev;
+            return { ...prev, level: WARDROBE_LEVELS[want] ?? prev.level };
+          });
+        }
+      }
       pushToast("info", id ? "已启用服装预设" : "已取消启用", "随机抽到的衣服不会再出现");
     },
-    [pushToast, setOutfits],
+    [pushToast, setOutfits, setState],
   );
 
   /* ---------------- V6：服装库 / 干爽过滤 / 双女补位 / 勾选池 / 特写 ---------------- */
@@ -279,6 +296,44 @@ export function useWardrobe(pushToast: ToastFn) {
         ...prev,
         outfitLibrary: { ...prev.outfitLibrary, sceneOverride: value },
       }));
+    },
+    [setState],
+  );
+
+  /** v6.23：服装池（`outfitLibrary.pool`）—— 只改设置，随机本身在引擎里做 */
+  const setLibraryPool = useCallback(
+    (patch: Partial<WardrobeOutfitPoolState>) => {
+      setState((prev) => ({
+        ...prev,
+        outfitLibrary: {
+          ...prev.outfitLibrary,
+          pool: {
+            enabled: false,
+            cats: [],
+            maxLevel: 4,
+            ids: [],
+            ...prev.outfitLibrary.pool,
+            ...patch,
+          },
+        },
+      }));
+    },
+    [setState],
+  );
+
+  /** v6.23：引擎抽完写回「上次抽到哪套」（只用于展示，不参与复现） */
+  const setLibraryPoolLast = useCallback(
+    (id: string) => {
+      const value = String(id ?? "").trim().toLowerCase();
+      setState((prev) => (prev.outfitLibrary.last === value ? prev : { ...prev, outfitLibrary: { ...prev.outfitLibrary, last: value } }));
+    },
+    [setState],
+  );
+
+  /** v6.21：服装库卡片的预览图开关（`ui.showOutfitThumbs`） */
+  const setOutfitThumbsVisible = useCallback(
+    (value: boolean) => {
+      setState((prev) => ({ ...prev, ui: { ...prev.ui, showOutfitThumbs: value } }));
     },
     [setState],
   );
@@ -360,7 +415,7 @@ export function useWardrobe(pushToast: ToastFn) {
         };
         const currentNum = targetNum()[start.level] ?? 0;
         const nextLevel =
-          scene.level > currentNum
+          start.ui.autoLevel !== false && scene.level > currentNum
             ? (WARDROBE_LEVELS[scene.level] ?? start.level)
             : start.level;
         const locks = profile?.dropRole
@@ -470,6 +525,9 @@ export function useWardrobe(pushToast: ToastFn) {
     toggleLibraryActive,
     setLibraryOverride,
     setLibrarySceneOverride,
+    setLibraryPool,
+    setLibraryPoolLast,
+    setOutfitThumbsVisible,
     setDrySkin,
     setDuoRoleFill,
     setPickPoolMode,

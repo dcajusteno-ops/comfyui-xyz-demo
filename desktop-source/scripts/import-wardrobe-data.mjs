@@ -33,6 +33,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_OUT = path.join(ROOT, "public", "data", "wardrobe");
 const SOURCE_REPO = "https://github.com/lingdongbudong/Comfyui-Anima-Wardrobe-V6";
 const SOURCE_PLUGIN = "Comfyui-Anima-Wardrobe-V6";
+/**
+ * 上游许可：2026-11-24 起仓库 LICENSE 换成 PolyForm Strict 1.0.0（禁商用、禁二次包装再分发）。
+ * 但作者 NOTICE.md 第二节写明：**变更之前发布的版本（tag / release / 历史 commit）仍按发布时的
+ * GPL-3.0 授权，且不撤回**。本项目的造型台数据取自 tag `v6.30.0`（2026-11-23 发布）快照，
+ * 因此继续按 GPL-3.0 使用、公开分发并保留署名（作者：灵冻不冻，B 站 space.bilibili.com/516891894）。
+ * ⚠️ 不要改用 2026-11-24 之后的新内容：那部分只有 PolyForm Strict，本项目不适用。
+ */
 const SOURCE_LICENSE = "GPL-3.0";
 
 const DATASETS = {
@@ -74,6 +81,20 @@ const OUTPUT_FILES = {
 
 /** 由 export-wardrobe-tables.py 生成，导入时只校验存在性与哈希 */
 const DERIVED = ["nsfw-tables.json", "overrides.json", "outfit-style.json", "link.json"];
+
+/**
+ * 三套缩略图（上游 6.19 / 6.21 起新增后两套）。
+ *
+ * 分开存目录而不是混进 `thumbs/`：角色图按 `thumb` 字段命名、场景图按场景 id、
+ * 服装图按服装 id —— 三个命名空间互不相干，混在一起迟早撞名。
+ * 后两套上游已经是 WebP q78（场景 440 长边 / 服装 247×440），**不要再压缩**。
+ */
+const THUMB_SETS = [
+  { subdir: "thumbs", out: "thumbs", label: "角色" },
+  { subdir: "user_thumbs", out: "thumbs", label: "用户角色" },
+  { subdir: "scene_thumbs", out: "scene-thumbs", label: "场景预览" },
+  { subdir: "outfit_thumbs", out: "outfit-thumbs", label: "服装预览" },
+];
 
 const HELP = `导入 Comfyui-Anima-Wardrobe-V6 数据到本项目
 
@@ -183,7 +204,8 @@ function validatePools(pools) {
   const mutex = (pools.mutex_groups ?? []).length;
   if (sections.length !== 15) fail(`段数应为 15，实际 ${sections.length}`);
   if (fields.length !== 57) fail(`字段数应为 57，实际 ${fields.length}`);
-  if (options !== 1134) fail(`选项数应为 1134，实际 ${options}`);
+  // 6.20.0：socks 段追加 5 条渐变过膝袜 → 1134 + 5
+  if (options !== 1139) fail(`选项数应为 1139，实际 ${options}`);
   if (canon !== 14) fail(`canon 应为 14，实际 ${canon}`);
   if (appear !== 221) fail(`appear 应为 221，实际 ${appear}`);
   if (mutex !== 6) fail(`mutex 应为 6，实际 ${mutex}`);
@@ -312,7 +334,8 @@ function validateScenes(scenes, pools) {
   // 写死数字会在插件新增分组时静默漏管（V6 的 weapon 80 条就是这样躲过去的）。
   const declared = (scenes.groups ?? []).map((g) => String(g.id)).sort();
   const actual = Object.keys(groups).sort();
-  const expected = { sfw: 122, nsfw: 77, near: 60, pose: 82, art: 103, weapon: 80 };
+  // 6.30.0：sfw 263 / nsfw 107 / near 63 / pose 96 / art 153 / weapon 100 = 782
+  const expected = { sfw: 263, nsfw: 107, near: 63, pose: 96, art: 153, weapon: 100 };
   if (declared.join("|") !== actual.join("|")) {
     fail(`groups 声明 [${declared.join(", ")}] 与实际分布 [${actual.join(", ")}] 不一致`);
   }
@@ -323,7 +346,10 @@ function validateScenes(scenes, pools) {
   for (const [group, count] of Object.entries(expected)) {
     if ((groups[group] ?? 0) !== count) warn(`场景组 ${group} 数量 ${groups[group] ?? 0}（预期 ${count}）`);
   }
-  return { scenes: rows.length, groups };
+  // v6.28.0：场景可带人工画幅 `aspect`（压过旁挂表），值域必须合法
+  const badAspect = rows.filter((s) => s.aspect && !["portrait", "landscape", "both"].includes(String(s.aspect)));
+  if (badAspect.length) fail(`${badAspect.length} 条场景的 aspect 非法：${badAspect.slice(0, 3).map((s) => s.id).join(", ")}`);
+  return { scenes: rows.length, groups, sceneAspectPinned: rows.filter((s) => s.aspect).length };
 }
 
 /** 场景画幅旁挂表（v5.0.1）：缺条目只影响徽标，不阻断。 */
@@ -428,9 +454,36 @@ function validateOutfitLibrary(doc, pools) {
     if (!Array.isArray(item?.drop) || !item.drop.includes("outfit")) problems.push(`${id}: drop 缺 outfit`);
   }
   if (problems.length) fail(`服装库有 ${problems.length} 处不合法：\n  ${problems.slice(0, 8).join("\n  ")}`);
-  if (items.length !== 135) warn(`服装库条目 ${items.length}（预期 135）`);
+  if (items.length !== 167) warn(`服装库条目 ${items.length}（预期 167）`);
   if (cats.length !== 11) warn(`服装库分类 ${cats.length}（预期 11）`);
-  return { outfitLibrary: items.length, outfitLibraryCats: cats.length };
+  // v6.23.0：池化随机配置。`on` / 分类 / 档位上限 / 指定 ids 都要能对上库里的条目。
+  const pool = meta.pool && typeof meta.pool === "object" ? meta.pool : {};
+  const poolIds = Array.isArray(pool.ids) ? pool.ids.map(String) : [];
+  for (const id of poolIds) {
+    if (!ids.has(id)) problems.push(`服装池指定了不存在的 id：${id}`);
+  }
+  const maxLevel = Number(pool.max_level ?? 4);
+  if (!Number.isInteger(maxLevel) || maxLevel < 0 || maxLevel > 4) problems.push(`服装池 max_level 越界：${pool.max_level}`);
+  const poolCats = (Array.isArray(pool.cats) ? pool.cats : []).map(String);
+  for (const c of poolCats) {
+    // 历史分类 id 归一：`nsfw` → `nsfw_outfit`（插件 v6.5.1 的 CAT_ALIASES）
+    const norm = c === "nsfw" ? "nsfw_outfit" : c;
+    if (catSet.size && !catSet.has(norm)) problems.push(`服装池分类不存在：${c}`);
+  }
+  if (problems.length) fail(`服装库池化配置有 ${problems.length} 处不合法：\n  ${problems.slice(0, 8).join("\n  ")}`);
+  const byLevel = {};
+  for (const item of items) byLevel[Number(item.level) || 0] = (byLevel[Number(item.level) || 0] ?? 0) + 1;
+  return {
+    outfitLibrary: items.length,
+    outfitLibraryCats: cats.length,
+    outfitLibraryPool: {
+      on: Boolean(pool.on),
+      cats: poolCats.length,
+      maxLevel,
+      ids: poolIds.length,
+    },
+    outfitLibraryLevels: byLevel,
+  };
 }
 
 /** 发型表：V6 删掉 11 条幽灵角色并另存归档 —— 归档永不导入。 */
@@ -440,12 +493,13 @@ function validateHairStyle(doc) {
   return { hairStyles: count };
 }
 
-/** 角色特征表：V6 新增 `body: true`（这 16 条走 body_extra 通道，不是 tail）。 */
+/** 角色特征表：V6 新增 `body: true`（这 16 条走 body_extra 通道，不是 tail）；6.30 起 385 条耳朵特征入库。 */
 function validateCharFeat(doc) {
   const feats = doc?.feats ?? {};
   const count = Object.keys(feats).length;
   let body = 0;
   for (const rec of Object.values(feats)) if (rec && rec.body === true) body += 1;
+  if (count !== 459) warn(`特征表 ${count} 条（预期 459）`);
   return { charFeat: count, charFeatBody: body };
 }
 
@@ -461,19 +515,20 @@ function listThumbs(dir) {
     .map((name) => path.join(dir, name));
 }
 
-function syncThumbs(pluginPresets, outDir, args, subdir = "thumbs") {
+function syncThumbs(pluginPresets, outDir, args, subdir = "thumbs", outSubdir = "thumbs") {
   const src = path.join(pluginPresets, subdir);
   const files = listThumbs(src);
   if (files.length === 0) {
     if (subdir === "thumbs") fail(`插件里没有缩略图：${src}`);
-    return { files: 0, bytes: 0, copied: 0, names: [] };
+    return { files: 0, bytes: 0, copied: 0, names: [], copiedNames: [] };
   }
-  const destDir = path.join(outDir, "thumbs");
+  const destDir = path.join(outDir, outSubdir);
   if (!args.dryRun) fs.mkdirSync(destDir, { recursive: true });
 
   const names = files.map((file) => path.basename(file));
   let copied = 0;
   let bytes = 0;
+  const copiedNames = [];
   for (const file of files) {
     const name = path.basename(file);
     const dest = path.join(destDir, name);
@@ -492,15 +547,16 @@ function syncThumbs(pluginPresets, outDir, args, subdir = "thumbs") {
     if (need) {
       fs.copyFileSync(file, dest);
       copied += 1;
+      copiedNames.push(name);
     }
   }
-  return { files: files.length, bytes, copied, names };
+  return { files: files.length, bytes, copied, names, copiedNames };
 }
 
-/** 删掉源里已不存在的缩略图（角色被删后的孤儿图）。keep = 两个子目录的并集。 */
-function pruneThumbs(outDir, keepNames, args) {
+/** 删掉源里已不存在的缩略图（角色被删后的孤儿图）。keep = 该目录应当保留的文件名。 */
+function pruneThumbs(outDir, keepNames, args, outSubdir = "thumbs") {
   if (!args.pruneThumbs || args.dryRun) return 0;
-  const dir = path.join(outDir, "thumbs");
+  const dir = path.join(outDir, outSubdir);
   const keep = new Set(keepNames);
   let pruned = 0;
   for (const file of listThumbs(dir)) {
@@ -598,6 +654,19 @@ function buildManifest({ source, counts, derived, outDir, version, poolsHash, po
   const thumbDir = path.join(outDir, "thumbs");
   const thumbs = listThumbs(thumbDir);
   const thumbBytes = thumbs.reduce((n, file) => n + fs.statSync(file).size, 0);
+  const dirStat = (name) => {
+    const files = listThumbs(path.join(outDir, name));
+    return {
+      count: files.length,
+      bytes: files.reduce((n, file) => n + fs.statSync(file).size, 0),
+      // v6.30 同步：把 id 清单写进 manifest —— 卡片按"有没有图"决定要不要发请求，
+      // 免得 562 + 120 条预览图里缺的那几条每次刷新都打 404（插件侧是同口径：
+      // 后端把缺图与 nsfw 组标成 false 再下发）。
+      ids: files.map((file) => path.basename(file, ".webp")),
+    };
+  };
+  const sceneThumbs = dirStat("scene-thumbs");
+  const outfitThumbs = dirStat("outfit-thumbs");
 
   return {
     schema: "xyz-wardrobe/1",
@@ -609,7 +678,17 @@ function buildManifest({ source, counts, derived, outDir, version, poolsHash, po
       poolsSha256: poolsAnchor ?? "",
       poolsSha256Actual: poolsHash,
     },
-    counts: { ...counts, thumbs: thumbs.length, thumbBytes },
+    counts: {
+      ...counts,
+      thumbs: thumbs.length,
+      thumbBytes,
+      sceneThumbs: sceneThumbs.count,
+      sceneThumbBytes: sceneThumbs.bytes,
+      sceneThumbIds: sceneThumbs.ids,
+      outfitThumbs: outfitThumbs.count,
+      outfitThumbBytes: outfitThumbs.bytes,
+      outfitThumbIds: outfitThumbs.ids,
+    },
     levels: counts.levels ?? [],
     missingThumbs: counts.missingThumbs ?? [],
     files,
@@ -671,6 +750,14 @@ function main() {
     if (manifest.counts?.thumbs !== thumbs.length) {
       warn(`manifest 记 ${manifest.counts?.thumbs} 张缩略图，磁盘实际 ${thumbs.length} 张`);
     }
+    for (const [dir, key] of [
+      ["scene-thumbs", "sceneThumbs"],
+      ["outfit-thumbs", "outfitThumbs"],
+    ]) {
+      const n = listThumbs(path.join(outDir, dir)).length;
+      if (!n) warn(`缺 ${dir}（6.19/6.21 起的预览图，面板会退化成纯文字）`);
+      else if (manifest.counts?.[key] !== n) warn(`manifest 记 ${manifest.counts?.[key]} 张 ${dir}，磁盘实际 ${n} 张`);
+    }
     if (manifest.counts?.charactersMerged !== counts.charactersMerged) {
       fail(`manifest 合并角色数 ${manifest.counts?.charactersMerged} ≠ 实际 ${counts.charactersMerged}`);
     }
@@ -720,19 +807,37 @@ function main() {
   }
 
   const thumbInfo = args.noThumbs
-    ? { files: 0, bytes: 0, copied: 0, pruned: 0 }
+    ? { files: 0, bytes: 0, copied: 0, pruned: 0, bySet: {} }
     : (() => {
-        const base = syncThumbs(path.join(pluginDir, "presets"), args.out, args, "thumbs");
-        // user_thumbs 里放的是「用户自建角色」的缩略图；V6 把它们上游收编后仍然
-        // 只放在这个子目录（角色记录的 thumb 指向它），所以必须一起同步。
-        const user = syncThumbs(path.join(pluginDir, "presets"), args.out, args, "user_thumbs");
-        const pruned = pruneThumbs(args.out, [...base.names, ...user.names], args);
-        return {
-          files: base.files + user.files,
-          bytes: base.bytes + user.bytes,
-          copied: base.copied + user.copied,
-          pruned,
-        };
+        const bySet = {};
+        const keeps = new Map();
+        const copiedNames = [];
+        let files = 0;
+        let bytes = 0;
+        let copied = 0;
+        for (const { subdir, out, label } of THUMB_SETS) {
+          const res = syncThumbs(path.join(pluginDir, "presets"), args.out, args, subdir, out);
+          bySet[out] = bySet[out] ?? { files: 0, bytes: 0 };
+          bySet[out].files += res.files;
+          bySet[out].bytes += res.bytes;
+          if (!keeps.has(out)) keeps.set(out, []);
+          keeps.get(out).push(...res.names);
+          files += res.files;
+          bytes += res.bytes;
+          copied += res.copied;
+          if (res.files) info(`缩略图·${label}：${res.files} 张 / ${(res.bytes / 1048576).toFixed(2)}MB`);
+          if (res.copiedNames.length) copiedNames.push(...res.copiedNames.map((n) => ({ dir: out, name: n })));
+        }
+        let pruned = 0;
+        for (const [out, names] of keeps) pruned += pruneThumbs(args.out, names, args, out);
+        // 新拷进来的角色图是插件原始体积（未压过），落盘清单供 optimize-data.py 定向压缩
+        if (copiedNames.length && !args.dryRun) {
+          const list = path.join(ROOT, "..", "artifacts", "new-thumbs.json");
+          fs.mkdirSync(path.dirname(list), { recursive: true });
+          fs.writeFileSync(list, JSON.stringify(copiedNames, null, 0));
+          info(`新拷图清单：${list}（${copiedNames.length} 张）`);
+        }
+        return { files, bytes, copied, pruned, bySet, copiedNames };
       })();
 
   if (args.dryRun) {
@@ -799,7 +904,8 @@ function main() {
   info(
     `完成：${counts.sections} 段 / ${counts.fields} 字段 / ${counts.options} 选项 / ` +
       `${counts.characters} 内置 + ${counts.charactersMerged} 合并角色 / ${counts.scenes} 场景 / ` +
-      `${manifest.counts.thumbs} 缩略图 (${(manifest.counts.thumbBytes / 1048576).toFixed(2)}MB)，warnings=${warnings}`,
+      `${manifest.counts.thumbs} 缩略图 (${(manifest.counts.thumbBytes / 1048576).toFixed(2)}MB) + ` +
+      `${manifest.counts.sceneThumbs} 场景预览 / ${manifest.counts.outfitThumbs} 服装预览，warnings=${warnings}`,
   );
 }
 

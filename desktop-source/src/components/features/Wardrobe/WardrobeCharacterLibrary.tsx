@@ -203,6 +203,7 @@ export function WardrobeCharacterLibrary({
             disabled={!selected.has(character.trigger) && state.selectedRoles.length >= 8}
             failed={failed.has(character.thumb)}
             outfitEnabled={Boolean(outfitRecord(outfits, character.tag).enabled)}
+            officialCount={(outfitRecord(outfits, character.tag).list ?? []).filter((item) => item.official).length}
             onToggleRole={() => onToggleRole(character.trigger)}
             onToggleFavorite={() => onToggleFavorite(character.tag)}
             onOpenOutfit={() => setOutfitFor(character)}
@@ -243,6 +244,7 @@ function CharacterCard({
   disabled,
   failed,
   outfitEnabled,
+  officialCount,
   onToggleRole,
   onToggleFavorite,
   onOpenOutfit,
@@ -254,6 +256,7 @@ function CharacterCard({
   disabled: boolean;
   failed: boolean;
   outfitEnabled: boolean;
+  officialCount: number;
   onToggleRole: () => void;
   onToggleFavorite: () => void;
   onOpenOutfit: () => void;
@@ -309,6 +312,12 @@ function CharacterCard({
       </div>
       <div className="wd-char-name">{character.zh || character.name}</div>
       <div className="wd-char-work">{character.work}</div>
+      {/* v6.29.0：右下角标官方套数（0 套不显示，免得占位） */}
+      {officialCount > 0 && (
+        <span className="wd-char-official" title={`${officialCount} 套官方服装预设（不可删除）`}>
+          官方 {officialCount}
+        </span>
+      )}
     </div>
   );
 }

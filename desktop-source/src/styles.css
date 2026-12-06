@@ -8489,6 +8489,7 @@ html.has-wallpaper .lm-folder-sidebar {
 }
 
 .wd-char {
+  position: relative; /* 官方套数角标锚点 */
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
@@ -10594,6 +10595,22 @@ button:disabled {
   background: rgba(14, 165, 233, 0.12);
 }
 
+/* v6.28.0：徽标可点击（竖/横/通 三态循环），用户覆盖画虚线边框 */
+button.wd-scene-aspect-badge {
+  padding: 0;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+button.wd-scene-aspect-badge:hover {
+  border-color: var(--accent);
+}
+
+button.wd-scene-aspect-badge.is-user {
+  border-style: dashed;
+}
+
 .wd-scene-pick {
   display: flex;
   align-items: center;
@@ -12303,4 +12320,137 @@ button:disabled {
   height: 100%;
   border: 0;
   background: var(--surface-alt, #1c1917);
+}
+
+/* ── v6.19 / v6.21 / v6.23 / v6.29：预览图 · 服装池 · 官方预设 ────────── */
+
+/* 场景预览图：与插件同口径——放在标题行下面，等比缩放不裁剪
+   （竖构图 220 高、横构图撑满宽，两侧留空也不裁） */
+.wd-scene-shot {
+  margin: 6px 0 2px;
+  display: flex;
+  justify-content: center;
+  background: var(--surface-alt);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.wd-scene-shot img {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+
+/* 服装预览图：卡片内单独一行，缺图不发请求（manifest 的 id 清单判存在） */
+.wd-outfit-shot {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0;
+  background: var(--surface-alt);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.wd-outfit-shot img {
+  display: block;
+  max-width: 100%;
+  max-height: 150px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+/* 服装池（v6.23）：可折叠区里的一整行 */
+.wd-lib-pool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  width: 100%;
+  padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.wd-lib-pool-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* 角色卡右下角官方套数 */
+.wd-char-official {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  pointer-events: none;
+}
+
+/* 服装预设里的「官方」角标 + 不可删的锁 */
+.wd-outfit-official {
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.wd-icon-btn.is-locked {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* v6.26：生图设置的画幅比例按钮（9:16 · 3:4 · 1:1 · 16:9 · 4:3 全平铺） */
+.wd-frame-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  flex-wrap: wrap;
+}
+
+.wd-frame-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-right: 2px;
+}
+
+.wd-frame-btn {
+  min-width: 48px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.12s, border-color 0.12s, background 0.12s;
+}
+
+.wd-frame-btn:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.wd-frame-btn.is-on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }

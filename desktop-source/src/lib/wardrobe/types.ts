@@ -215,6 +215,8 @@ export type WardrobeScene = {
   bg?: string;
   /** V6 元数据：4 条 art 条目的自然语言句。⚠️ 与 `nl` 词库字段无关，**不许**映射成 scene_nl */
   nl?: string;
+  /** v6.9.1：人工指定的画幅（压过 scene-aspects 的启发式；用户手改另存 ui 覆盖层） */
+  aspect?: "portrait" | "landscape" | "both";
   /** V6 元数据：weapon 组的作品 / 武器（纯 UI，引擎不使用） */
   work?: string;
   work_zh?: string;
@@ -286,6 +288,8 @@ export type WardrobeOutfitSet = {
   drop?: string[];
   verified?: boolean;
   note?: string;
+  /** v6.29.0：官方内置套（不可删除；可启用 / 编辑出覆盖层） */
+  official?: boolean;
 };
 
 export type WardrobeOutfitRecord = {
@@ -343,11 +347,26 @@ export type WardrobeOutfitLibrary = {
   outfits: WardrobeOutfitLibraryItem[];
 };
 
+/** 服装库「池化随机」（v6.23.0）：每次都从子池抽一套，与「钉一套」互斥。 */
+export type WardrobeOutfitPoolState = {
+  enabled: boolean;
+  /** 参与随机的分类（空 = 不限分类） */
+  cats: string[];
+  /** 子池档位上限（0-4） */
+  maxLevel: number;
+  /** 显式指定的 id 列表（非空时**只**从这些里抽，分类条件失效） */
+  ids: string[];
+};
+
 /** 服装库的用户状态（本地持久化；`active` 空 = 关闭，回到随机服装）。 */
 export type WardrobeOutfitLibraryState = {
   active: string;
   overrides: { socks: string; shoes: string };
   sceneOverride: boolean;
+  /** v6.23.0 池化随机 */
+  pool?: WardrobeOutfitPoolState;
+  /** 上一次池化抽到的 id（只做展示，不参与逻辑） */
+  last?: string;
 };
 
 /** 干爽过滤（v6.5.x）：`onlyTags` 优先于 groups（`all` / `none` / csv / `""`）。 */
@@ -390,6 +409,13 @@ export type WardrobeManifest = {
     scenes: number;
     thumbs: number;
     thumbBytes: number;
+    /** v6.19 / v6.21：场景预览、服装预览（磁盘上有图的 id 清单，判存在用） */
+    sceneThumbs?: number;
+    sceneThumbBytes?: number;
+    sceneThumbIds?: string[];
+    outfitThumbs?: number;
+    outfitThumbBytes?: number;
+    outfitThumbIds?: string[];
   };
   levels: Array<{ num: number; key: string; zh: string; desc: string }>;
   missingThumbs: string[];
@@ -488,6 +514,13 @@ export type WardrobeUiState = {
     charPageSize: number;
     sceneGroup: string;
     sceneQuery: string;
+    /** v6.28.0：场景画幅手改覆盖层（id → 竖/横/通），压过场景自带 aspect */
+    aspectOverride: Record<string, "portrait" | "landscape" | "both">;
+    /** v6.19 / v6.21：场景 / 服装卡片预览图开关（纯界面，关掉省内存） */
+    showSceneThumbs: boolean;
+    showOutfitThumbs: boolean;
+    /** v6.25.0：手动套用场景 / 服装时把档位抬到该条目档位（只升不降，随机抽中不动） */
+    autoLevel: boolean;
   };
 };
 

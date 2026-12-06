@@ -16,9 +16,9 @@ beforeAll(() => primeWardrobeData());
 const nearScenes = () => sceneList().filter((scene) => scene.group === "near");
 
 describe("V6：特写收紧取景", () => {
-  it("60 条特写全部能算出精简档（部位取自 theme）", () => {
+  it("63 条特写全部能算出精简档（部位取自 theme）", () => {
     const rows = nearScenes();
-    expect(rows.length).toBe(60);
+    expect(rows.length).toBe(63);
     for (const scene of rows) {
       expect(nearPartOf(scene)).toBeTruthy();
       expect(NEAR_VISIBLE[nearPartOf(scene)]).toBeTruthy();

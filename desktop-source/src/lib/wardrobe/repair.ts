@@ -10,6 +10,7 @@
  */
 import { charOutputTagSet, termHints } from "./characters";
 import { tagLevel } from "./levels";
+import { POSE_PACK_NL } from "./posePack";
 import { sceneIndex, sceneRandomVariants } from "./scenes";
 import { requireWardrobeData } from "./store";
 
@@ -104,6 +105,19 @@ export function nlSentences(extra: Iterable<string> = []): Set<string> {
       for (const add of extras) {
         set.add(add);
         for (const text of bases) set.add(`${text} ${add}`.trim());
+      }
+      // v6.12.0：姿势库按档内容包的追加句。运行时它接在「场景句 + 变体追加句」
+      // **后面**，所以三种拼接串都要登记，否则 F11 会把整串当成「超长未登记标签」。
+      if (scene.group === "pose") {
+        for (const raw of POSE_PACK_NL) {
+          const t = String(raw ?? "").trim().toLowerCase();
+          if (!t) continue;
+          set.add(t);
+          for (const b of bases) {
+            set.add(`${b} ${t}`.trim());
+            for (const e of extras) set.add(`${b} ${e} ${t}`.trim());
+          }
+        }
       }
     }
     nlCache = set;

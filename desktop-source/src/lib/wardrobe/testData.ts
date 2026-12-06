@@ -43,6 +43,7 @@ const FILES: Array<[WardrobeDataKey, string]> = [
   ["overrides", "overrides.json"],
   ["outfitStyle", "outfit-style.json"],
   ["link", "link.json"],
+  ["manifest", "manifest.json"],
 ];
 
 let primed = false;

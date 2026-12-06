@@ -164,6 +164,7 @@ let aliasCache: Map<string, string> | null = null;
 let outputTagCache: Map<string, string> | null = null;
 let outputTagSetCache: Set<string> | null = null;
 let outfitIndexCache: Map<string, import("./types").WardrobeOutfitRecord> | null = null;
+let roleTagIndexCache: Map<string, string> | null = null;
 
 export function resetRoleIndexes(): void {
   roleCache = null;
@@ -177,6 +178,7 @@ export function resetRoleIndexes(): void {
   outputTagCache = null;
   outputTagSetCache = null;
   outfitIndexCache = null;
+  roleTagIndexCache = null;
   charFeatIndexCache = null;
 }
 
@@ -1089,6 +1091,36 @@ function outfitIndex(): Map<string, import("./types").WardrobeOutfitRecord> {
   return outfitIndexCache;
 }
 
+/**
+ * v6.29.1：trigger（`chisa, wuthering waves`）→ 角色库里的 tag（`chisa_(wuthering_waves)`）。
+ *
+ * 为什么需要它：库里同时存在「基础角色」和「换装版角色」（`chisa_(wuthering_waves)` 与
+ * `chisa_(peach_parfait)_(wuthering_waves)`）时，`outfitRec()` 那些归一化都拼不出基础条目
+ * （作品名在 trigger 里是全称、在 tag 里是短名），于是落到前缀兜底 —— 而兜底取的是字典里
+ * 第一个 `chisa_(` 开头的键，实测撞上换装版，服装预设静默不生效。
+ * 这里用角色库自身维护的 trigger→tag 映射直接命中，绕开前缀猜测。
+ *
+ * 只建一次全表并缓存；`resetRoleIndexes()` 会一并清掉。查不到返回 ""。
+ */
+export function roleTagOf(trigger: string): string {
+  const t = String(trigger ?? "").trim().toLowerCase();
+  if (!t) return "";
+  if (!roleTagIndexCache) {
+    const idx = new Map<string, string>();
+    for (const c of charactersData().characters ?? []) {
+      const tag = String(c.tag ?? "");
+      if (!tag) continue;
+      if (!idx.has(tag.toLowerCase())) idx.set(tag.toLowerCase(), tag);
+      const trg = String(c.trigger ?? "").trim().toLowerCase();
+      if (trg && !idx.has(trg)) idx.set(trg, tag);
+      const nm = String(c.name ?? "").trim().toLowerCase();
+      if (nm && !idx.has(nm)) idx.set(nm, tag);
+    }
+    roleTagIndexCache = idx;
+  }
+  return roleTagIndexCache.get(t) ?? "";
+}
+
 /** 角色 → `{enabled, list}`；三种写法（tag 形态 / 完整 trigger / 裸名）都认。 */
 export function outfitRec(roleTrigger: string): import("./types").WardrobeOutfitRecord {
   const trig = String(roleTrigger ?? "").trim().toLowerCase();
@@ -1107,15 +1139,27 @@ export function outfitRec(roleTrigger: string): import("./types").WardrobeOutfit
     const u = `user_${c.replace(/ /g, "_")}`;
     if (!cands.includes(u)) cands.push(u);
   }
+  // v6.29.1：先按角色库的 trigger → tag 反查一次，命中就排到候选最前（与插件
+  // `cands.insert(0, _tag)` 同序）。
+  const roleTag = roleTagOf(trig);
+  if (roleTag && !cands.includes(roleTag)) cands.unshift(roleTag);
   for (const c of cands) {
     const rec = data.get(c);
     if (rec) return rec;
   }
-  // 兜底：`furina` → `furina_(genshin_impact)`；只认「裸名 + 作品后缀」
+  // 兜底：`furina` → `furina_(genshin_impact)`；只认「裸名 + 作品后缀」。
+  // v6.29.1：命中多个时取**括号最少、键最短**的那个（= 基础角色条目）；原来取
+  // `for (const [key, rec] of data)` 的第一个，撞上换装版条目就整条预设失效。
   for (const c of cands) {
     for (const suffix of ["_(", " ("]) {
-      for (const [key, rec] of data) {
-        if (key.startsWith(c + suffix)) return rec;
+      const hits: string[] = [];
+      for (const key of data.keys()) {
+        if (key.startsWith(c + suffix)) hits.push(key);
+      }
+      if (hits.length) {
+        hits.sort((x, y) => x.split("_(").length - y.split("_(").length || x.length - y.length);
+        const rec = data.get(hits[0]);
+        if (rec) return rec;
       }
     }
   }

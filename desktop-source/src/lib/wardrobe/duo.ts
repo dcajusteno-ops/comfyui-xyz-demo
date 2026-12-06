@@ -7,6 +7,7 @@
  */
 import { appearanceFor, charFeatFor, roleOutputName } from "./characters";
 import { effectiveOutfit } from "./outfitLibrary";
+import type { LibraryPick } from "./outfitLibrary";
 
 export function duoName(trigger: string): string {
   const name = roleOutputName(trigger) || String(trigger ?? "").split(",")[0].trim();
@@ -39,12 +40,17 @@ export function duoAppearanceText(triggers: readonly string[]): string {
 }
 
 /** 双人时**各自**的服装整句（角色预设优先、服装库兜底；场景带衣物时可整套让路）。 */
-export function duoOutfitText(triggers: readonly string[], lv = 99, sceneHasOutfit = false): string {
+export function duoOutfitText(
+  triggers: readonly string[],
+  lv = 99,
+  sceneHasOutfit = false,
+  pick: LibraryPick | null = null,
+): string {
   const parts: string[] = [];
   for (const raw of triggers.slice(0, 3)) {
     const trigger = String(raw ?? "").trim();
     if (!trigger) continue;
-    const [extras] = effectiveOutfit(trigger, lv, sceneHasOutfit);
+    const [extras] = effectiveOutfit(trigger, lv, sceneHasOutfit, pick);
     const bits = extras.slice(0, 5).map((x) => String(x).trim()).filter(Boolean);
     if (!bits.length) continue;
     parts.push(`${duoName(trigger)} wears ${bits.join(" and ")}`);
@@ -53,14 +59,20 @@ export function duoOutfitText(triggers: readonly string[], lv = 99, sceneHasOutf
 }
 
 /** 双人时**各自**的角色固定特征整句（排除服装句已经写过的标签）。 */
-export function duoFeatText(triggers: readonly string[], seed?: number, lv = 99, sceneHasOutfit = false): string {
+export function duoFeatText(
+  triggers: readonly string[],
+  seed?: number,
+  lv = 99,
+  sceneHasOutfit = false,
+  pick: LibraryPick | null = null,
+): string {
   const parts: string[] = [];
   for (const raw of triggers.slice(0, 3)) {
     const trigger = String(raw ?? "").trim();
     if (!trigger) continue;
     const [extras] = charFeatFor(trigger, seed);
     const outfitTags = new Set(
-      effectiveOutfit(trigger, lv, sceneHasOutfit)[0].map((x) => String(x).trim().toLowerCase()),
+      effectiveOutfit(trigger, lv, sceneHasOutfit, pick)[0].map((x) => String(x).trim().toLowerCase()),
     );
     const bits = extras
       .map((x) => String(x).trim())

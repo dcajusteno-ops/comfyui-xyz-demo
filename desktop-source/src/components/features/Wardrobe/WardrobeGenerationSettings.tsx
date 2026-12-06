@@ -10,6 +10,18 @@ import type {
 } from "../../../lib/wardrobe/types";
 import { WARDROBE_CONTINUOUS_MAX } from "../../../lib/wardrobe/generation";
 
+/**
+ * v6.26.0 画幅比例：与插件标题栏那排按钮同尺寸（全部 16 的倍数、比例精确）。
+ * 插件那边写进 XB_ImageParamsMaster 的控件；这边写进造型台自己的生图参数。
+ */
+const FRAME_RATIOS = [
+  { label: "9:16", width: 720, height: 1280 },
+  { label: "3:4", width: 864, height: 1152 },
+  { label: "1:1", width: 1024, height: 1024 },
+  { label: "16:9", width: 1280, height: 720 },
+  { label: "4:3", width: 1152, height: 864 },
+] as const;
+
 type Props = {
   state: WardrobeGenerationState;
   options: OptionsState;
@@ -88,7 +100,26 @@ export function WardrobeGenerationSettings({ state, options, onChange, onClose }
         <section className="wd-gen-section">
           <div className="wd-gen-section-head">
             <h3>尺寸与采样</h3>
-            <span>分辨率 / 步数 / CFG / seed</span>
+            <span>画幅 / 分辨率 / 步数 / CFG / seed</span>
+          </div>
+          <div className="wd-frame-row" role="group" aria-label="画幅比例">
+            <span className="wd-frame-label">画幅</span>
+            {FRAME_RATIOS.map((preset) => {
+              const on = params.width === preset.width && params.height === preset.height;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className={`wd-frame-btn${on ? " is-on" : ""}`}
+                  onClick={() =>
+                    patchParams((prev) => ({ ...prev, width: preset.width, height: preset.height }))
+                  }
+                  title={`${preset.label} · ${preset.width}×${preset.height}`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
           <div className="form-grid three">
             <label className="field">

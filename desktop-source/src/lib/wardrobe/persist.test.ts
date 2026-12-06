@@ -337,4 +337,19 @@ describe("V6：新状态 normalize", () => {
     expect(good.nearBase?.disabledSections).toEqual(["body"]);
     expect(good.nearBase?.locks).toEqual(["role"]);
   });
+
+  // v6.25.0：等级自动同步开关默认开，显式 false 才关
+  it("等级自动同步：默认开，显式 false 保持关闭", () => {
+    expect(defaultWardrobeState().ui.autoLevel).toBe(true);
+    const off = normalizeWardrobeState({
+      ...defaultWardrobeState(),
+      ui: { ...defaultWardrobeState().ui, autoLevel: false },
+    });
+    expect(off.ui.autoLevel).toBe(false);
+    const on = normalizeWardrobeState({
+      ...defaultWardrobeState(),
+      ui: { ...defaultWardrobeState().ui, autoLevel: undefined as never },
+    });
+    expect(on.ui.autoLevel).toBe(true);
+  });
 });

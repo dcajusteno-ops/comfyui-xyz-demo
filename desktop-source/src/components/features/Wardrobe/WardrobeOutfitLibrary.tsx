@@ -3,17 +3,27 @@ import { Check, Search, Shirt, SlidersHorizontal, X } from "lucide-react";
 import { AnimaSelect } from "../AnimaLibrary/AnimaSelect";
 import { libraryCategories, libraryItems } from "../../../lib/wardrobe/outfitLibrary";
 import { getWardrobeData } from "../../../lib/wardrobe/store";
-import type { WardrobeUiState } from "../../../lib/wardrobe/types";
+import { hasOutfitThumb, outfitThumbUrl } from "../../../lib/wardrobe/thumbs";
+import type { WardrobeOutfitPoolState, WardrobeUiState } from "../../../lib/wardrobe/types";
 
 type Props = {
   state: WardrobeUiState;
   onToggleActive: (id: string) => void;
+  onToggleThumbs?: (value: boolean) => void;
+  onPool?: (patch: Partial<WardrobeOutfitPoolState>) => void;
   onOverride: (field: "socks" | "shoes", value: string) => void;
   onSceneOverride: (value: boolean) => void;
 };
 
 /** 全局服装库（V6：135 套 / 11 类）。启用一套后由引擎在生成时接管服装字段。 */
-export function WardrobeOutfitLibrary({ state, onToggleActive, onOverride, onSceneOverride }: Props) {
+export function WardrobeOutfitLibrary({
+  state,
+  onToggleActive,
+  onToggleThumbs,
+  onPool,
+  onOverride,
+  onSceneOverride,
+}: Props) {
   const [cat, setCat] = useState("all");
   const [showFine, setShowFine] = useState(false);
   const [query, setQuery] = useState("");
@@ -39,6 +49,13 @@ export function WardrobeOutfitLibrary({ state, onToggleActive, onOverride, onSce
   const hasFine = Boolean(
     state.outfitLibrary.overrides.socks || state.outfitLibrary.overrides.shoes || state.outfitLibrary.sceneOverride,
   );
+  const pool: WardrobeOutfitPoolState = state.outfitLibrary.pool ?? {
+    enabled: false,
+    cats: [],
+    maxLevel: 4,
+    ids: [],
+  };
+  const lastItem = items.find((item) => item.id === (state.outfitLibrary.last ?? ""));
 
   return (
     <div className="wd-outfit-lib">
@@ -115,6 +132,51 @@ export function WardrobeOutfitLibrary({ state, onToggleActive, onOverride, onSce
             />
             覆盖场景推荐服装
           </label>
+          <div className="wd-lib-pool">
+            <label className="wd-mini-check" title="按池随机：只从勾选的分类 / 档位里抽一套（测试时定 seed 可复现）">
+              <input
+                type="checkbox"
+                checked={pool.enabled}
+                onChange={(event) => onPool?.({ enabled: event.target.checked })}
+              />
+              服装池随机
+            </label>
+            <label className="wd-lib-inline">
+              <span>最高档</span>
+              <AnimaSelect
+                value={String(pool.maxLevel)}
+                options={[0, 1, 2, 3, 4].map((n) => ({ value: String(n), label: n ? `L${n}` : "全档" }))}
+                onChange={(value) => onPool?.({ maxLevel: Number(value) })}
+                ariaLabel="服装池最高档"
+                size="sm"
+              />
+            </label>
+            <div className="wd-lib-pool-cats" role="group" aria-label="服装池分类">
+              {categories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`wd-scene-group${pool.cats.includes(c.id) ? " is-on" : ""}`}
+                  onClick={() =>
+                    onPool?.({
+                      cats: pool.cats.includes(c.id)
+                        ? pool.cats.filter((x) => x !== c.id)
+                        : [...pool.cats, c.id],
+                    })
+                  }
+                  title={pool.cats.includes(c.id) ? "点一下移出池" : "点一下加入池"}
+                >
+                  {c.zh}
+                </button>
+              ))}
+            </div>
+            {pool.enabled && (
+              <span className="wd-lib-hint">
+                {pool.cats.length ? `${pool.cats.length} 类` : "全部类别"} · ≤ L{pool.maxLevel}
+                {lastItem ? ` · 上次抽到「${lastItem.zh || lastItem.id}」` : ""}
+              </span>
+            )}
+          </div>
           <span className="wd-lib-rule">优先级：角色预设 › 服装库 › 随机</span>
         </div>
       )}
@@ -131,6 +193,14 @@ export function WardrobeOutfitLibrary({ state, onToggleActive, onOverride, onSce
         <span className="wd-lib-hint">
           {filtered.length} / {items.length} 套{activeItem ? "" : " · 点卡片启用"}
         </span>
+        <label className="wd-mini-check" title="在卡片里展示服装预览图（v6.21；缺图的条目不展示）">
+          <input
+            type="checkbox"
+            checked={state.ui.showOutfitThumbs !== false}
+            onChange={(event) => onToggleThumbs?.(event.target.checked)}
+          />
+          预览图
+        </label>
         <button
           type="button"
           className={`wd-lib-fine-btn${showFine || hasFine ? " is-on" : ""}`}
@@ -166,6 +236,11 @@ export function WardrobeOutfitLibrary({ state, onToggleActive, onOverride, onSce
                   </span>
                 )}
               </span>
+              {state.ui.showOutfitThumbs !== false && hasOutfitThumb(item.id) && (
+                <span className="wd-outfit-shot">
+                  <img src={outfitThumbUrl(item.id)} alt={item.zh || item.id} loading="lazy" decoding="async" />
+                </span>
+              )}
               <span className="wd-lib-card-tags">
                 {tags.slice(0, 4).map((tag) => (
                   <span key={tag} className="wd-scene-tag">
